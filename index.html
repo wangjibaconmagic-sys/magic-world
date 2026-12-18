@@ -2,6 +2,15 @@
 <html lang="zh-CN">
 <head>
 <script>try{if(!location.hash&&!location.search&&localStorage.getItem('mw_veil')==='1')location.replace('/veil.html')}catch{}</script>
+<script>
+(function(){
+  var send=function(o){try{var b=JSON.stringify(o);if(navigator.sendBeacon)navigator.sendBeacon('/api/client-error',new Blob([b],{type:'text/plain'}));else fetch('/api/client-error',{method:'POST',headers:{'Content-Type':'text/plain'},body:b,keepalive:true}).catch(function(){});}catch(e){}};
+  window.__diag=function(stage,extra){try{var o={stage:stage,t:Date.now(),ua:navigator.userAgent,href:location.href};if(extra)for(var k in extra)o[k]=extra[k];send(o);}catch(e){}};
+  window.addEventListener('error',function(e){send({stage:'error',message:String(e.message||''),file:String(e.filename||''),line:e.lineno||0,col:e.colno||0,stack:String(e.error&&e.error.stack||'').slice(0,1500)});});
+  window.addEventListener('unhandledrejection',function(e){send({stage:'rejection',message:String(e.reason&&e.reason.message||e.reason||''),stack:String(e.reason&&e.reason.stack||'').slice(0,1500)});});
+  window.__diag('html-start');
+})();
+</script>
 <meta name="mw-build" content="2026-12-15-wardrobe-3">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
@@ -1193,6 +1202,7 @@ import {circuit} from '/circuit.js?v=15';
 import {machine} from '/stack-machine.js?v=21';
 import {encoreUI} from '/encore.js?v=34';
 import {styleActor,dropStyle,enhanceBolt} from '/regalia.js?v=22';
+window.__diag&&window.__diag('module-start');
 let inEncore=false;
 import {starParty,prepareStars} from '/star-party.js?v=17';
 import {cardView} from '/flying-card.js?v=4';
@@ -1200,6 +1210,7 @@ import {fashionPanel} from '/fashion-ui.js?v=2';
 import {dress,wardrobe,performer} from '/wardrobe.js?v=12-quality';
 import {decorate, batchScenery, buildWorldChunks, refreshWorldChunks, makeWorldLod, robePrint, cardPrint, spellShapes, makeHall, makeCar,makeAmbulance,birthdayHost,costume,statueStone,femaleAdorn,maleAdorn,makeRabbitCreature,makeDoveCreature,makeCrateCreature,makeRatCreature,makeWeddingHostCreature,makeNurseCreature,makeFoxCreature,makeCatCreature,makeDogCreature,makeSunzhengCreature,makeShillCreature,makeWangZheCreature,makeHongTaoQiCreature,makeTeddyBear,makeDaxingCreature} from '/art.js?v=5-daxing';
 
+window.__diag&&window.__diag('imports-ok');
 /* 入口策略（方案 A）：域名 HTTPS 为主入口，IP HTTP 为备用入口。
    两个站点各有一键迁移按钮：点击时把本机游客凭证放进 URL 片段（#migrate=）带过去，
    目标站点落库后立刻清掉地址栏片段。纯游客来回切换不会变成两套身份。 */
@@ -10660,6 +10671,7 @@ function switchMap(room){
   camDist=room==='manchester'?9:inEncore?8:room==='theater'?4.6:inside?7:worldZoom;
   camPitch=room==='manchester'?.26:inEncore?.46:room==='theater'?0.5:0.22;
   camera.position.set(room==='manchester'?0:room==='hall'?0:room==='theater'?0:10, room==='manchester'?6.2:room==='theater'?4.2:5, room==='manchester'?8:room==='hall'?14:room==='theater'?12:-58);
+  window.__diag&&window.__diag('switchMap',{room});
   if(!flight.active)showToast(room==='manchester'?'曼彻斯特 · 机场与火车站 · 靠近出发大屏可返回首都机场':room.startsWith('encore-fate-')?'命运魔境 · 红圈出现时迅速移开':inEncore?'加演开场 · 注意躲开地面的红圈':room==='theater'?'旮旯剧场 · 舞台前有魔术师·孙峥和两名托儿（10 级精英副本）':room==='hall'?'和平区 · 点聊天 → 城堡，可登台、看书或发布想法':'已返回广场');
 }
 const Multiplayer = {
@@ -10702,6 +10714,7 @@ const Multiplayer = {
     showToast('✨ 已在出生点复活，金币留在倒下处');
   },
   _handleSession(data){
+    window.__diag&&window.__diag('session',{status:data.status,room:data.character&&data.character.room});
     track.clear();
     syncServerClock(data.serverTime);
     this.myId = data.identityId || this.myId;
@@ -11275,6 +11288,7 @@ const Multiplayer = {
       }
     },6000);
     ws.onopen = () => {
+      window.__diag&&window.__diag('ws-open');
       clearTimeout(connectWatchdog);
       this._reconnectAttempts = 0;
       this.setStatus('● 已连接服务器，正在登录…');
@@ -11282,9 +11296,10 @@ const Multiplayer = {
       this._startMoveTimer();
     };
     ws.onmessage = ev => {
-      try { this._handleData(JSON.parse(ev.data)); } catch(e){}
+      try { this._handleData(JSON.parse(ev.data)); } catch(e){ window.__diag&&window.__diag('handler-error',{message:String(e.message||e),stack:String(e.stack||'').slice(0,1200),data:String(ev.data||'').slice(0,300)}); }
     };
     ws.onclose = () => {
+      window.__diag&&window.__diag('ws-close');
       islandMarker=null;islandTeam.reset();veilMenu.reset();starView?.close();clearStarRequest();seenCurtain=0;
       if(quizOpen) showToast('连接断开，本次答题已结束。');
       quizDebuffClient=false;
@@ -11393,6 +11408,7 @@ document.getElementById('btnCopy').addEventListener('click', async ()=>{
   catch(e){ prompt('复制这个链接发给朋友：', url); }
 });
 setTimeout(()=> Multiplayer.enterWorld(), 900);
+window.__diag&&window.__diag('enter-scheduled');
 
 /* ---------- 真实北京时间昼夜：天空渐变 / 太阳月亮 / 光照 / 星空 / 灯光 ---------- */
 const dayCycle={dirOffset:{x:-24,y:38,z:18},lastAt:0,skyAt:0,sun:null,sunHalo:null};
@@ -11605,6 +11621,7 @@ function animate(now){
     }
   }
   if(firstFrame){
+    window.__diag&&window.__diag('first-frame');
     firstFrame = false;
     document.getElementById('loading').classList.add('hide');
     if(!creationOpen) showToast('欢迎来到魔术世界 ✦ 按住施法开打，B 开商店');

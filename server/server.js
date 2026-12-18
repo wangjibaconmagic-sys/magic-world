@@ -5213,6 +5213,22 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
+    if (url.pathname === '/api/client-error' && req.method === 'POST') {
+      let body = '', tooBig = false;
+      req.on('data', c => { if (body.length + c.length > 8192) tooBig = true; else body += c; });
+      req.on('end', () => {
+        if (!tooBig) {
+          try {
+            const line = JSON.stringify({ at: now(), ip: clientIp(req), ua: String(req.headers['user-agent'] || '').slice(0, 300), raw: body.slice(0, 7000) }) + '\n';
+            fs.mkdirSync(path.join(ROOT, 'logs'), { recursive: true });
+            fs.appendFileSync(path.join(ROOT, 'logs', 'client-errors.log'), line);
+          } catch (_) {}
+        }
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        res.end();
+      });
+      return;
+    }
     if (url.pathname === '/health') {
       const body = JSON.stringify({ ok: true, pid: process.pid, dbPath: DB_PATH, players: players.size, pickups: pickups.size, uptimeMs: now() - startedAt });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
