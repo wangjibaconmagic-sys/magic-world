@@ -941,6 +941,17 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
     <div class="tigerNote" id="drinkNote"></div>
   </div>
 </dialog>
+<dialog id="renameDialog">
+  <header><b>使用改名卡</b><small>改名后等级、装备、金币和背包不变</small><button id="closeRename" aria-label="关闭改名">✕</button></header>
+  <div class="dreamBody">
+    <div id="renameCurrent" style="color:#ffd76a;font-weight:800;margin:10px 0">当前名字：—</div>
+    <label for="renameInput" style="display:block;font-size:13px;color:#d9d3ff;margin-bottom:6px">新名字（最多 12 字）</label>
+    <input id="renameInput" type="text" maxlength="12" autocomplete="off" style="width:100%;box-sizing:border-box;padding:11px 12px;border-radius:11px;border:1px solid #7b5e9f;background:#2a1c3d;color:#fff;font:inherit">
+    <div id="renameError" style="color:#ffb3b3;min-height:18px;font-size:12px;margin:6px 0"></div>
+    <div class="tigerRow"><span>成功后消耗 1 张改名卡</span><button id="renameConfirm">确认改名</button></div>
+    <div class="tigerNote">不能与现有角色重名，也不能用「造梦工厂」等保留名。改名前发表的聊天记录会保留旧名字。</div>
+  </div>
+</dialog>
 <dialog id="coinShop">
   <header><div><b>资深硬币玩家</b><small>培根魔术东侧 · 行走 / 摩根银币</small></div><button id="closeCoinShop" aria-label="关闭银币兑换">✕</button></header>
   <div class="dreamBody">
@@ -1112,7 +1123,7 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
       <span id="shopGold">🪙 0</span>
       <button id="btnCloseShop">✕</button>
     </div>
-    <p class="sub">金币来源：击杀对手 +100、地上捡金币 +10。按 R 喝药水。法杖在奥莱街魔术服饰店选购。</p>
+    <p class="sub">金币来源：击杀对手 +100、地上捡金币 +10。按 R 喝药水。改名卡 100 金，买到背包里使用。法杖在奥莱街魔术服饰店选购。</p>
     <div id="shopList"></div><button id="forgeOpen">✦ 武器强化</button>
   </div>
 </div>
@@ -6581,7 +6592,7 @@ function applyServerCharacter(ch, opts = {}){
   combat.potions = ch.potions || 0;
   if(ch.cooldowns) combat.potionUntil=localDeadline(ch.cooldowns.potion);
   combat.silver = { walking: Math.max(0, Math.floor(Number(ch.silver?.walking || 0)) || 0), morgan: Math.max(0, Math.floor(Number(ch.silver?.morgan || 0)) || 0) };
-  combat.inventory = { dvd: Math.max(0, Math.floor(Number(ch.inventory?.dvd || 0)) || 0) };
+  combat.inventory = { dvd: Math.max(0, Math.floor(Number(ch.inventory?.dvd || 0)) || 0), renameCard: Math.max(0, Math.floor(Number(ch.inventory?.renameCard || 0)) || 0) };
   if(ch.collection) combat.collection = ch.collection;
   combat.stats = ch.stats || null;
   combat.recallUntil = Number(ch.recallUntil || 0);
@@ -6738,7 +6749,7 @@ document.getElementById('whoClassText').textContent = '—';
 // 建角色面板只在服务器确认没有存档角色/旧角色已死亡等待结束时打开，避免重复建角色。
 
 /* ---------- 战斗 HUD / 商店 / 拾取物 / 死亡 ---------- */
-import {magicIcon,classIcons,bindTouchPotion} from '/world-icons.js?v=36';
+import {magicIcon,classIcons,bindTouchPotion} from '/world-icons.js?v=37-rename';
 const updateTouchPotion=bindTouchPotion(usePotion);
 renderClassCards();
 function updateCombatHUD(){
@@ -6996,7 +7007,8 @@ function renderShop(){
   const row = (name, desc, btnLabel, act, disabled) =>
     `<div class="shopItem"><div class="info"><b>${magicIcon(act)} ${name}</b><span>${desc}</span></div>
      <button data-act="${act}" ${disabled?'disabled':''}>${btnLabel}</button></div>`;
-  const html = row('治疗药水', `回复最大生命 40% 的血（背包里有 ${combat.potions} 瓶，冷却 3 秒，按 R 或点 HUD 喝）`, '买 40 金', 'potion', combat.gold < 40);
+  const html = row('治疗药水', `回复最大生命 40% 的血（背包里有 ${combat.potions} 瓶，冷却 3 秒，按 R 或点 HUD 喝）`, '买 40 金', 'potion', combat.gold < 40)
+    + row('改名卡', `在背包里使用后可改一次角色名（当前持有 ${combat.inventory?.renameCard||0} 张）`, '买 100 金', 'renameCard', combat.gold < 100);
   const list = document.getElementById('shopList');
   list.innerHTML = html;
   list.querySelectorAll('button[data-act]').forEach(btn=>{
@@ -7004,6 +7016,10 @@ function renderShop(){
       const act = btn.dataset.act;
       if(act === 'potion'){
         if(combat.gold >= 40) Multiplayer.sendEvent({ type:'buy', act });
+        return;
+      }
+      if(act === 'renameCard'){
+        if(combat.gold >= 100) Multiplayer.sendEvent({ type:'buy', act });
         return;
       }
     });
@@ -8357,6 +8373,22 @@ let drinkKind='beer';
 function drunkLevelNow(){
   return (combat.drunkUntil||0)>performance.now()?(combat.drunkLevel||0):0;
 }
+const renameDialog=document.getElementById('renameDialog'), renameInput=document.getElementById('renameInput'), renameError=document.getElementById('renameError'), renameCurrent=document.getElementById('renameCurrent');
+function openRenameDialog(){
+  closeBag();
+  renameInput.value=''; renameError.textContent='';
+  renameCurrent.textContent=`当前名字：${identity?.name||playerName||'—'}`;
+  if(!renameDialog.open) renameDialog.showModal();
+  setTimeout(()=>renameInput.focus(),60);
+}
+document.getElementById('closeRename').onclick=()=>renameDialog.close();
+document.getElementById('renameConfirm').onclick=()=>{
+  const name=renameInput.value.trim().replace(/\s+/g,' ');
+  if(!name){ renameError.textContent='请输入新名字。'; return; }
+  renameError.textContent='';
+  Multiplayer.sendEvent({type:'rename',name});
+};
+renameInput.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); document.getElementById('renameConfirm').click(); } });
 function openDrink(kind){
   drinkKind=kind==='baijiu'?'baijiu':'beer';
   const buy=document.getElementById('drinkBuy');
@@ -8603,6 +8635,7 @@ function renderBagItems(box){ box.replaceChildren();
   const nowMs=Date.now()+serverClockOffset;
   const recallLeft=Math.max(0,Math.ceil(((combat.recallUntil||0)-nowMs)/1000));
   const dvd=Math.max(0,Math.floor(Number(combat.inventory?.dvd||0)||0));
+  const renameCards=Math.max(0,Math.floor(Number(combat.inventory?.renameCard||0)||0));
   const rows=[
     { name:'治疗药水', stat:`回复最大生命 40% · 持有 ${combat.potions||0} 瓶`, btn:combat.potions?'使用':'没有药水',
       fn:()=>usePotion(), disabled:!combat.potions },
@@ -8626,6 +8659,13 @@ function renderBagItems(box){ box.replaceChildren();
     rows.push({ name:'📀 批量出售', stat:`把 ${dvd-1} 张多余的「胖虎的把柄」全卖掉（保留 1 张用于驾驶）`, btn:`卖 ${dvd-1} 张 · +${dvd-1} 金`,
       disabled: combat.dead, fn:()=>Multiplayer.sendEvent({type:'sellDvd',count:dvd-1}) });
   }
+  rows.push({
+    name:'✏️ 改名卡',
+    stat:`培根魔术店出售 · 100 金/张 · 持有 ${renameCards} 张（使用后改角色名，资产不变，不能与现有角色重名）`,
+    btn: renameCards ? '使用' : '未持有',
+    disabled: !renameCards || combat.dead || sessionStatus!=='alive',
+    fn:()=>openRenameDialog()
+  });
   for(const r of rows){
     const row=document.createElement('div'); row.className='gearRow';
     const label=document.createElement('div'); label.className='gearLabel'; label.textContent=r.name;
@@ -10419,7 +10459,7 @@ function updateNpcs(t,dt){
     if(nearDream) candidates.push({key:'dream',priority:70,dist:distTo(-34,69),icon:'🎬',title:'造梦工厂',sub:'啊Force教学 · 10000金币',action:()=>dreamBtn.click()});
     if(nearDragonPrompt) candidates.push({key:'dragon',priority:99,dist:dragonD,icon:'🎬',title:'龙龙',sub:'摊位 · 私密视频',action:()=>tigerBtn.click()});
     if(nearCloth) candidates.push({key:'cloth',priority:75,dist:distTo(-14,69),icon:'👕',title:'魔术服饰',sub:'装备店 · 试穿购买',action:()=>clothBtn.click()});
-    if(nearShop()) candidates.push({key:'shop',priority:80,dist:distTo(0,63),icon:'🛒',title:'培根魔术',sub:'购买治疗药水',action:()=>locationAction.click()});
+    if(nearShop()) candidates.push({key:'shop',priority:80,dist:distTo(0,63),icon:'🛒',title:'培根魔术',sub:'购买药水 · 改名卡',action:()=>locationAction.click()});
     if(nearCoinTrader) candidates.push({key:'coin',priority:90,dist:distTo(24,69),icon:'🪙',title:'资深硬币玩家',sub:'换银币 · 行走 / 摩根',action:()=>coinBtn.click()});
     if(bpccNearBase&&bpccDStore<3.6) candidates.push({key:'bpcc-store',priority:84,dist:bpccDStore,icon:'🧻',title:'原料棚',sub:'领取纸和墨',action:()=>Multiplayer.sendEvent({type:'bpccTake'})});
     if(bpccNearBase&&bpccDPress<3.6) candidates.push({key:'bpcc-press',priority:86,dist:bpccDPress,icon:'🖨',title:'印刷机',sub:'印一副牌',action:()=>Multiplayer.sendEvent({type:'bpccPrint'})});
@@ -10444,7 +10484,7 @@ function updateNpcs(t,dt){
   updateQuestDistance();
 }
 /* 面板互斥 + 离开范围自动关：同一时刻只允许一个摊位/店铺面板，走开就收 */
-const SHOP_PANEL_IDS=['dreamShop','dreamPlayer','clothShop','tigerShop','tigerPlayer','sealedDialog','coinShop','questLog','bpccPanel','drinkDialog','sevenPanel','fitnessDialog'];
+const SHOP_PANEL_IDS=['dreamShop','dreamPlayer','clothShop','tigerShop','tigerPlayer','sealedDialog','coinShop','questLog','bpccPanel','drinkDialog','sevenPanel','fitnessDialog','renameDialog'];
 function closeOtherPanels(keep){
   for(const id of SHOP_PANEL_IDS){
     const d=document.getElementById(id);
@@ -11017,6 +11057,13 @@ const Multiplayer = {
     }
     if(data.type === 'shopResult'){
       if(data.ok && data.act==='potion')showToast('已购买治疗药水 ×1');
+      if(data.ok && data.act==='renameCard')showToast(`已购买改名卡 ×1（持有 ${data.renameCards||1} 张，去背包里使用）`);
+      return;
+    }
+    if(data.type === 'renamed'){
+      renameInput.value='';
+      if(renameDialog.open) renameDialog.close();
+      showToast(`✏️ 已改名为「${data.name}」`);
       return;
     }
     if(data.type === 'awaken'){
@@ -11037,6 +11084,7 @@ const Multiplayer = {
       return;
     }
     if(data.type === 'error'){
+      if(data.code==='rename'){ if(renameError) renameError.textContent=data.message||'改名失败。'; return; }
       if(flight.active && data.code==='manchester'){ flight.failed=true; showToast(data.message||'现在不能登机'); return; }
       if(data.code==='quest'&&journal.open){journal.close();showToast(data.message);return;}
       if(data.code==='fashion'){boutique.result(data);return;}

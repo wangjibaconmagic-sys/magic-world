@@ -4,6 +4,7 @@ const iconPaths = {
   rings: '<ellipse cx="9" cy="12" rx="6" ry="5"/><ellipse cx="15" cy="12" rx="6" ry="5"/>',
   vanish: '<path d="m5 20 12-12m-4-4 1.5 2.5L17 8l2.5 1.5L21 12m-4-4 4-4M5 7h4M7 5v4"/>',
   potion: '<path d="M9 3h6m-5 0v6l-5 7a3 3 0 0 0 2.5 4.5h9A3 3 0 0 0 19 16l-5-7V3M7 14h10"/>',
+  renameCard: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 6.5 3 3"/>',
   kills: '<path d="M8 17v3h8v-3a7 7 0 1 0-8 0Zm2-4h.1m3.9 0h.1m-2 3v1"/>',
 };
 export function magicIcon(id) {

@@ -25,6 +25,8 @@ const SNAPSHOT_MS = 100;
 const NEARBY_RANGE = 110;
 const SHOP_FRONT = { x: 10, z: 69 };
 const SHOP_RADIUS = 4.5;
+const RENAME_CARD_PRICE = 100; // 培根魔术店改名卡价格（金币）
+const RENAME_RESERVED = new Set(['造梦工厂', '管理员', '系统管理员', '魔术世界官方', '小巫师']);
 const FOUNTAIN_HEAL_R = 8;          // 喷泉池边回血范围 (池子障碍半径 5, 站边上即可)
 // 出生点/喷泉安全区：区内玩家不受任何伤害，反派不能进入；奥莱不设禁斗。
 // 奥莱医院（东端）：奥莱内死亡在此复活，护士从这里出诊治疗奥莱受伤玩家。
@@ -373,6 +375,7 @@ const stmt = {
   deleteIdentity: db.prepare('DELETE FROM identities WHERE id = ?'),
   updateRecovery: db.prepare('UPDATE identities SET recovery_hash = ?, last_seen = ? WHERE id = ?'),
   getCharacter: db.prepare('SELECT * FROM characters WHERE identity_id = ?'),
+  characterNameOwner: db.prepare('SELECT identity_id FROM characters WHERE lower(name)=lower(?) AND identity_id<>? LIMIT 1'),
   upsertCharacter: db.prepare(`
     INSERT INTO characters(identity_id, version, name, color, class_id, hp, max_hp, gold, kills, weapon, owned_json,
       potions, x, y, z, rot, state, dead_until, death_seq, vulnerable_until, slow_until, shield_until, level, xp, discovered_json, gear_json, room, letters_json, invite, gender, stun_until, special_skill, silver_json, quest_json, pets_json, bpcc_json, body, inventory_json, collection_json, updated_at, hall)
@@ -579,7 +582,7 @@ function normalizeInventory(v){
   if(typeof raw==='string'){ try{ raw=JSON.parse(raw||'{}'); }catch{ raw={}; } }
   const o=raw&&typeof raw==='object'?raw:{};
   const n=k=>Math.max(0,Math.min(9999,Math.floor(Number(o[k])||0)));
-  return { dvd:n('dvd') };
+  return { dvd:n('dvd'), renameCard:n('renameCard') };
 }
 function parseInventoryJson(json){ return normalizeInventory(json); }
 const dvdCount=c=>normalizeInventory(c?.inventory).dvd;
@@ -1510,7 +1513,7 @@ function handleCreateCharacter(session, msg) {
     owned: ['cards'],
     potions: 0,
     silver: { walking: 0, morgan: 0 },
-    inventory: { dvd: 0 },
+    inventory: { dvd: 0, renameCard: 0 },
     collection: freshCollection(),
     quests: normalizeQuests({}),
     trackQuestLine: 'party',
@@ -3941,7 +3944,45 @@ function handleBuy(session, msg) {
     send(p.ws, { type: 'shopResult', ok: true, act });
     return;
   }
-  sendError(session.ws,'商店只出售药水，法杖请在服饰店选购。','shop');
+  if (act === 'renameCard') {
+    if (p.gold < RENAME_CARD_PRICE) { sendError(session.ws, `金币不够，改名卡需要 ${RENAME_CARD_PRICE} 金。`, 'shop'); return; }
+    p.inventory = normalizeInventory(p.inventory);
+    if (p.inventory.renameCard >= 9999) { sendError(session.ws, '改名卡已持有太多。', 'shop'); return; }
+    p.gold -= RENAME_CARD_PRICE;
+    p.inventory.renameCard += 1;
+    saveCharacter(p);
+    sendCombat(p);
+    send(p.ws, { type: 'shopResult', ok: true, act, renameCards: p.inventory.renameCard });
+    return;
+  }
+  sendError(session.ws,'商店出售治疗药水和改名卡，法杖请在服饰店选购。','shop');
+}
+function handleRename(session, msg) {
+  const p = session.player;
+  const err = (text) => sendError(p.ws, text, 'rename');
+  if (!p || p.state !== 'alive' || p.hp <= 0) return;
+  if (veil.here(p)) return err('幻术大陆不能改名，请回主岛再使用改名卡。');
+  if (inTrial(p) || p.fate) return err('副本中不能改名，请回主岛后再使用。');
+  if (p.racing || drivenCar(p)) return err('赛车或乘车时不能改名。');
+  if (p.quizPending) return err('答题时不能改名。');
+  p.inventory = normalizeInventory(p.inventory);
+  if (!p.inventory.renameCard) return err(`没有改名卡，去培根魔术店购买（${RENAME_CARD_PRICE} 金）。`);
+  if (!String(msg.name || '').trim()) return err('请输入新名字。');
+  const newName = sanitizeName(msg.name);
+  if (!newName || newName === '小巫师' && !String(msg.name || '').trim()) return err('请输入新名字。');
+  if (RENAME_RESERVED.has(newName)) return err(`「${newName}」是保留名，不能使用。`);
+  if (p.name === '造梦工厂') return err('该名字为系统结算名，不能改名。');
+  if (newName === p.name) return err('新名字和当前名字相同。');
+  const dup = stmt.characterNameOwner.get(newName, p.identityId);
+  if (dup) return err(`「${newName}」已有其他角色使用，换个名字试试。`);
+  for (const q of players.values()) {
+    if (q !== p && String(q.name || '').toLowerCase() === newName.toLowerCase()) return err(`「${newName}」已有其他角色使用，换个名字试试。`);
+  }
+  p.inventory.renameCard -= 1;
+  p.name = newName;
+  saveCharacter(p);
+  sendCombat(p);
+  send(p.ws, { type: 'renamed', name: newName, renameCards: p.inventory.renameCard });
 }
 const GEAR_SLOT_FIELD = { robe: 'robeId', hat: 'hatId', wand: 'wandId' };
 // BPCC 印厂（东区 (88,24)）：自产扑克——领料→印刷→成品（卖回厂长或自留放飞），成品不外售。
@@ -4699,9 +4740,9 @@ function handleMessage(session, msg) {
     if(type==='club')return club.handle(session.player,msg);
     if(type==='ride')return ride(session.player,msg);
     if(cars.some(c=>c.driver===session.identityId)&&!['move','chat','getRecoveryCode','leaderboard'].includes(type))return;
-    if(session.player?.muscleSuit&&!['move','chat','club','getRecoveryCode','special','leaderboard','getPets','petAction','recall','sellDvd','getGear','buyDrink'].includes(type))return;
-    if(session.player?.hall && !combatRoom(session.player) && !['door','table','move','chat','getRecoveryCode','barDrink','getPets','petAction','getGear','equipGear','setFashion','recall','sellDvd','manchesterTravel'].includes(type)) return;
-    if(session.player?.hall && session.player.room==='theater' && !['door','move','chat','getRecoveryCode','getPets','petAction','getGear','equipGear','setFashion','cast','skill','special','pickup','potion','recall','sellDvd','leaderboard','spiritMode'].includes(type)) return;
+    if(session.player?.muscleSuit&&!['move','chat','club','getRecoveryCode','special','leaderboard','getPets','petAction','recall','sellDvd','getGear','buyDrink','rename'].includes(type))return;
+    if(session.player?.hall && !combatRoom(session.player) && !['door','table','move','chat','getRecoveryCode','barDrink','getPets','petAction','getGear','equipGear','setFashion','recall','sellDvd','manchesterTravel','rename'].includes(type)) return;
+    if(session.player?.hall && session.player.room==='theater' && !['door','move','chat','getRecoveryCode','getPets','petAction','getGear','equipGear','setFashion','cast','skill','special','pickup','potion','recall','sellDvd','leaderboard','spiritMode','rename'].includes(type)) return;
     switch (type) {
       case 'glory':
         if(actor&&!actor.hall&&actor.state==='alive'&&actor.hp>0)return glory.handle(actor,msg);
@@ -4817,6 +4858,7 @@ function handleMessage(session, msg) {
       case 'chat': return handleChat(session,msg);
       case 'hitClaim': return; // 旧页面兼容，伤害只由服务端结算
       case 'buy': return handleBuy(session, msg);
+      case 'rename': return handleRename(session, msg);
       case 'equip': return sendError(session.ws,'普攻已固定，请在装备栏更换法杖外观。','equip');
       case 'pickup': return handlePickup(session, msg);
       case 'potion': return handlePotion(session);
