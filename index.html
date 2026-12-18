@@ -7,6 +7,8 @@
   var send=function(o){try{var b=JSON.stringify(o);if(navigator.sendBeacon)navigator.sendBeacon('/api/client-error',new Blob([b],{type:'text/plain'}));else fetch('/api/client-error',{method:'POST',headers:{'Content-Type':'text/plain'},body:b,keepalive:true}).catch(function(){});}catch(e){}};
   window.__diag=function(stage,extra){try{var o={stage:stage,t:Date.now(),ua:navigator.userAgent,href:location.href};if(extra)for(var k in extra)o[k]=extra[k];send(o);}catch(e){}};
   window.addEventListener('error',function(e){send({stage:'error',message:String(e.message||''),file:String(e.filename||''),line:e.lineno||0,col:e.colno||0,stack:String(e.error&&e.error.stack||'').slice(0,1500)});});
+  var __resErr=0;
+  window.addEventListener('error',function(e){try{if(__resErr>=12)return;var t=e.target;if(t&&(t.src||t.href)&&/\.js/.test(t.src||t.href)){__resErr++;send({stage:'res-error',src:String(t.currentSrc||t.src||t.href).slice(0,220),tag:t.tagName});}}catch(_){}},true);
   window.addEventListener('unhandledrejection',function(e){send({stage:'rejection',message:String(e.reason&&e.reason.message||e.reason||''),stack:String(e.reason&&e.reason.stack||'').slice(0,1500)});});
   window.__diag('html-start');
 })();
@@ -1202,7 +1204,7 @@ import {circuit} from '/circuit.js?v=15';
 import {machine} from '/stack-machine.js?v=21';
 import {encoreUI} from '/encore.js?v=34';
 import {styleActor,dropStyle,enhanceBolt} from '/regalia.js?v=22';
-window.__diag&&window.__diag('module-start');
+window.__mwModuleStarted=true;window.__diag&&window.__diag('module-start');
 let inEncore=false;
 import {starParty,prepareStars} from '/star-party.js?v=17';
 import {cardView} from '/flying-card.js?v=4';
@@ -11696,5 +11698,6 @@ document.addEventListener('fullscreenchange',()=>{
 });
 addEventListener('resize', applyViewport);
 </script>
+<script>setTimeout(function(){if(!window.__mwModuleStarted){var r=[];try{r=performance.getEntriesByType('resource').filter(function(x){return /\.js/.test(x.name)}).map(function(x){return x.name.split('/').pop()+'|'+Math.round(x.transferSize||0)+'|'+(x.responseStatus||0)})}catch(e){} window.__diag&&window.__diag('module-stall',{ready:document.readyState,vis:document.visibilityState,rs:r.join(',').slice(0,2400)});}},6000);</script>
 </body>
 </html>
