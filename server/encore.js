@@ -14,7 +14,7 @@ function groups(w,n){
   return [[pack(0,n+2)],[pack(1,n+2)],[pack(2,n),pack(0,2)],
     [pack(3),pack(1,n)],[pack(4),pack(2,Math.max(1,n-1))]][w];
 }
-function create({db,players,send,save,eligible,roster,enter,leave,sync,hit,refresh}){
+function create({turnMonster,db,players,send,save,eligible,roster,enter,leave,sync,hit,refresh}){
   const rooms=new Map(),byPlayer=new Map();
   db.exec(`CREATE TABLE IF NOT EXISTS encore_results(
     run TEXT, player TEXT, reward INTEGER, ms INTEGER, won INTEGER, PRIMARY KEY(run,player))`);
@@ -141,7 +141,7 @@ function create({db,players,send,save,eligible,roster,enter,leave,sync,hit,refre
         }
         r.runner.update(.25);
         for(const n of r.units){
-          if(!n.hp||at<n.sleepUntil)continue;
+          if(!n.hp||at<n.sleepUntil||turnMonster?.(n,at))continue;
           const dist=p=>Math.hypot(n.x-p.x,n.z-p.z);
           const t=live.filter(p=>p.hp>0).sort((a,b)=>dist(a)-dist(b))[0];
           if(!t)break;

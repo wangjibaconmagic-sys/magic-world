@@ -74,15 +74,25 @@ function elemental(path, glow) {
 export function allies(scene, glow) {
   function remove(w) {
     w.helper?.removeFromParent();
+    w.twin?.removeFromParent();
+    w.twin = null;
     w.sp?.removeFromParent();
     w.helper = w.sp = w.fetch = null;
   }
-  function sync(w, mode, level, card, hold) {
-    const path = Math.sign(level),
+  function sync(w, mode, level, card, hold, twins) {
+    const path = Math.sign(level) || (twins ? 1 : 0),
       suit = card?.[0];
     if (!mode || w.path !== path) {
       w.sp?.removeFromParent();
       w.sp = null;
+    }
+    if (!mode || !twins || w.path !== path) {
+      w.twin?.removeFromParent();
+      w.twin = null;
+    }
+    if (mode && twins && !w.twin) {
+      w.twin = elemental(path > 0 ? -1 : 1, glow);
+      scene.add(w.twin);
     }
     w.path = path;
     w.hold = hold;
@@ -121,6 +131,12 @@ export function allies(scene, glow) {
       else o.position.lerp(v, 1 - Math.exp(-9 * dt));
       o.quaternion.copy(cam.quaternion);
       o.rotation.z += 0.08 * Math.sin(4 * t);
+      if (w.twin) {
+        w.twin.position.copy(o.position);
+        w.twin.position.x += hold ? 1.65 : 3.82 * c;
+        w.twin.position.z -= hold ? 0 : 3.82 * s;
+        w.twin.quaternion.copy(cam.quaternion);
+      }
       o.scale.y = 1 + 0.065 * Math.sin(9 * t);
       for (let i = 0; i < 3; i++) {
         const k = (t * 1.18 + i / 3) % 1;

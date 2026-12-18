@@ -1,13 +1,14 @@
-import { createHUD } from './veil-hud.js?v=36';
+import { arcana } from './arcana.js?v=37';
+import { createHUD } from './veil-hud.js?v=37';
 import { createChat, setup as setupClub } from './club.js?v=35';
 import { makeBolts } from './bolts.js?v=31';
-import { allies } from './veil-allies.js?v=31';
-import { itemArt } from './item-icons.js?v=31';
+import { allies } from './veil-allies.js?v=37';
+import { itemArt } from './item-icons.js?v=37';
 import * as T from 'three';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from '/skeleton.js';
 import { build, label } from './veil-map.js?v=33';
-import { createUI } from './veil-ui.js?v=35';
+import { createUI } from './veil-ui.js?v=37';
 import { dress, performer } from './wardrobe.js?v=12-quality';
 import { styleActor, dropStyle } from './regalia.js?v=22';
 import { cardView } from './flying-card.js?v=4';
@@ -212,6 +213,10 @@ function fade(w) {
 function pose(w, t, dt, pos, move) {
   w.glory = w.target.glory;
   w.effectKey = R.effectFor(w.target.classId, w.target.wandId);
+  if (w.dash && move && !(w.nextTrail > t)) {
+    arc.trail(w.root);
+    w.nextTrail = t + 0.17;
+  }
   styleActor(w, scene, t, D(p, pos), move, w !== hero && hide.checked);
   const f = w.fashion || w.bunny;
   if (f) f.tick(dt, false, move, running, false);
@@ -262,6 +267,7 @@ function crowd(list) {
     dress(w, { ...g, robeColor: g.color });
   }
 }
+const arc = arcana(scene, ground);
 const loader = new GLTFLoader(),
   frustum = new T.Frustum(),
   vp = new T.Matrix4(),
@@ -284,11 +290,31 @@ function detail(m) {
   m.loading = true;
   model(m.k).then((g) => {
     if (!g || mobs.get(m.id) !== m) return;
-    const a = clone(g.scene),
-      box = new T.Box3().setFromObject(a),
-      s = 1.75 / Math.max(0.1, box.max.y - box.min.y);
-    a.scale.multiplyScalar(s);
-    a.position.y -= box.min.y * s;
+    const a = clone(g.scene);
+    // Keep authored root animation inside a normalization parent, so scale tracks
+    // cannot restore import units. Cap bulky bodies in both horizontal axes.
+    // Keep the original elite/boss height multiplier. For positioning use the
+    // actual skinned bounds, computed once per asset after updating the bones.
+    const anim = C.monsterMotion(g.animations);
+    if (!g.regularBox) {
+      g.largeSize = new T.Box3().setFromObject(a).getSize(new T.Vector3());
+      a.updateMatrixWorld(true);
+      g.regularBox = new T.Box3().setFromObject(a, true);
+    }
+    const box = g.regularBox,
+      span = box.getSize(new T.Vector3());
+    const s = C.monsterScale(m.rank ? g.largeSize : span, m.rank);
+    const hover = anim?.name === 'Flying_Idle';
+    m.labelHeight = Math.max(2.25, span.y * s + (hover ? 1.25 : 0.55));
+    m.lab.position.y = m.labelHeight;
+    const holder = new T.Group();
+    holder.scale.setScalar(s);
+    holder.position.set(
+      (-(box.min.x + box.max.x) * s) / 2,
+      -box.min.y * s * (hover ? 0.4 : 1),
+      (-(box.min.z + box.max.z) * s) / 2
+    );
+    holder.add(a);
     a.traverse((n) => {
       if (n.isMesh && !Array.isArray(n.material) && n.material.color) {
         n.material = n.material.clone();
@@ -303,9 +329,8 @@ function detail(m) {
         n.userData.tint = true;
       }
     });
-    m.model = a;
-    m.node.add(a);
-    const anim = g.animations.find((a) => /walk|run/i.test(a.name)) || g.animations[0];
+    m.model = holder;
+    m.node.add(holder);
     if (anim) {
       m.mixer = new T.AnimationMixer(a);
       m.mixer.clipAction(anim).play();
@@ -324,8 +349,8 @@ function sync(frame) {
           unit,
           new T.MeshLambertMaterial({ color: [0x845aaa, 0xefb04e, 0xfc695d, 0xe73589][rank] })
         );
-      small.position.y = 1;
-      small.scale.set(1.5, 2.3, 1.5);
+      small.position.y = rank ? 1 : 0.86;
+      small.scale.set(rank ? 1.5 : 1.23, rank ? 2.3 : 2, rank ? 1.5 : 1.23);
       node.add(small);
       node.scale.setScalar([1, 1.2, 1.65, 2.1][rank]);
       node.position.set(x, ground(x, z), z);
@@ -337,9 +362,10 @@ function sync(frame) {
       if (m.lab) freeLabel(m.lab);
       m.title = title;
       m.lab = label(title, rank ? '#ffe689' : '#ffbbb9', 1.02 / m.node.scale.x);
-      m.lab.position.y = 3.1;
+      m.lab.position.y = m.labelHeight || (rank ? 3.1 : 2.25);
       m.node.add(m.lab);
     }
+    if (rank === 2) m.node.scale.setScalar(name.startsWith('变异') ? 2 : 1.65);
     Object.assign(m, { x, z, hp, max, cast, name, trait, status });
   }
   for (const [id, m] of mobs)
@@ -354,10 +380,12 @@ function sync(frame) {
       });
       mobs.delete(id);
     }
-  for (const [id, sp, a, card, hold] of frame.allies) {
+  for (const [id, sp, a, card, hold, ward, twins, dash] of frame.allies) {
     const w = id === me.id ? hero : actors.get(id);
     if (!w) continue;
-    if (w === hero || w.root.visible) friends.sync(w, sp, a, card, hold);
+    arc.barrier(w.root, !!ward);
+    w.dash = dash;
+    if (w === hero || w.root.visible) friends.sync(w, sp, a, card, hold, twins);
     if ((w.root.visible || !card) && w.card !== card) {
       w.pet?.dispose();
       w.card = card;
@@ -426,6 +454,7 @@ const potionTexture = (() => {
   return map;
 })();
 const groundArt = new Map();
+const lootBeam = new T.CylinderGeometry(0.025, 0.105, 3, 7);
 function groundObject(g) {
   if (g.wild === 'gear') {
     const key = g.slot + g.q;
@@ -441,6 +470,23 @@ function groundObject(g) {
     name.material.depthTest = false;
     name.renderOrder = 3;
     n.add(name);
+    if (g.q >= 2) {
+      const beam = new T.Mesh(
+        lootBeam,
+        new T.MeshBasicMaterial({
+          color: itemArt(g.slot, g.q).color,
+          transparent: true,
+          opacity: 0.68,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        })
+      );
+      beam.position.y = 1.1;
+      beam.scale.y = 0.55 + g.q * 0.16;
+      n.add(beam);
+      if (!g.locked && g.q >= 4) MagicSounds.play('critical', 0.54, g.q === 5 ? 0.8 : 1);
+      if (g.q === 5) arc.flash({ tag: '谢幕', x: g.x, z: g.z });
+    }
     return n;
   }
   if (!g.wild) return new T.Mesh(unit, new T.MeshBasicMaterial({ color: 0xffdc65 }));
@@ -475,6 +521,24 @@ function fx(m) {
     if (basic) MagicSounds.cast(key, audio);
     else MagicSounds.skill(m.tag, audio);
   }
+  if (m.tag === '治疗') {
+    arc.flash(m);
+    MagicSounds.play('heal', 0.4);
+    return;
+  }
+  if (m.tag === 'fan' && !m.n) arc.flash({ ...m, tag: '开扇' });
+  if (m.tag === 'dove') {
+    if (m.path < 0 && !m.n)
+      arc.flash({
+        ...m,
+        tag: '出鸽',
+        big: true,
+        x: m.x + 20 * Math.sin(m.angle),
+        z: m.z + 20 * Math.cos(m.angle),
+      });
+    if (m.path >= 0 && m.n) arc.flash({ ...m, tag: '出鸽', delay: (m.hop || 0) * 165 });
+  }
+  if (['谢幕', '复生', '破盾'].includes(m.tag) && !m.n) arc.flash(m);
   if (self && m.n) MagicSounds.play('hit', basic ? 0.83 : 0.42, 0.96 + Math.random() * 0.08);
   if (m.id === me.id && m.n) MagicSounds.play('hurt', 1, 0.94 + Math.random() * 0.12);
   if (m.id === me.id && m.tag === '闪避') MagicSounds.play('dodge');
@@ -528,7 +592,7 @@ function fx(m) {
   if (!origin) start.y += 1.5;
   const flight = Math.min(0.5, Math.max(0.22, start.distanceTo(at) / R.basic.speed));
   scene.add(l, mote);
-  effects.push({ l, mote, at, start, ring, key, flight, t: clock.elapsedTime, size: m.size });
+  effects.push({ star: m.star, l, mote, at, start, ring, key, flight, t: clock.elapsedTime, size: m.size });
 }
 function rings() {
   let count = 0;
@@ -559,6 +623,10 @@ function rings() {
     );
   for (let i = count; i < ranges.length; i++) ranges[i].visible = false;
 }
+const radar = { team: [], hunt: [] };
+window.addEventListener('trackMate', (e) => {
+  follow = { ...e.detail };
+});
 function route() {
   const places = [...C.zones, ...C.frontiers].sort((a, b) => D(p, a) - D(p, b)),
     z = C.safe(p) ? C.zones[0] : places[0];
@@ -593,6 +661,7 @@ function route() {
   for (const [id, n] of loot)
     if (!seen.has(id)) {
       if (n.children.length) freeLabel(n.children[0]);
+      for (const a of n.children) if (a.geometry === lootBeam) a.material.dispose();
       n.removeFromParent();
       n.material.dispose();
       loot.delete(id);
@@ -616,6 +685,11 @@ function route() {
     : C.safe(p)
       ? '地图追踪 · 悬赏自动接取 · 到公会领奖'
       : '小镇 ' + Math.ceil(Math.hypot(p.x, p.z)) + ' 米 · ' + (pack?.b.scroll || 0) + ' 张卷轴';
+  if (follow?.id) {
+    const q = radar.team.find((q) => q[0] === follow.id);
+    if (q) Object.assign(follow, { x: q[2], z: q[3] });
+    else follow = null;
+  }
   if (follow) {
     const a = Math.atan2(follow.x - p.x, p.z - follow.z) + angle;
     tip =
@@ -625,11 +699,11 @@ function route() {
       ' · ' +
       Math.round(D(p, follow)) +
       ' 米';
-    if (D(p, follow) < 4) follow = null;
+    if (!follow.id && D(p, follow) < 4) follow = null;
   }
   if (nearby.length && !g) tip = '他人掉落 · 保护中';
   if (clock.elapsedTime < recentLoot.until) tip = '+' + recentLoot.xp + ' 经验 · ' + tip;
-  hud.route({ aim, me, place, tip, msg, p, mobs, actors, angle });
+  hud.route({ aim, me, place, tip, msg, p, mobs, actors, angle, radar, follow });
 }
 function touchLoot() {
   if (!ui.drops.length || frame.down || blocked()) return;
@@ -657,6 +731,7 @@ function blocked() {
   return !!document.querySelector('dialog[open]');
 }
 function attack(id) {
+  if (id === 'doubleFlip') return ui.open('skill');
   if (!me || blocked() || frame.down || frame.disabled) return;
   if (id === 'summon') {
     const [, mode, path] = frame.allies?.find((row) => row[0] === me.id) || [];
@@ -668,7 +743,7 @@ function attack(id) {
     return orders.showModal();
   }
   if (!id && (!aim || D(p, aim) > R.basicRange(me.classId))) return;
-  ui.issue(id ? 'skill' : 'hit', { id, target: aim?.id ?? null });
+  ui.issue(id ? 'skill' : 'hit', { id, target: aim?.id ?? null, angle: angle + pi });
 }
 function leap() {
   if (jump === 0 && !frame.disabled && !frame.rooted && !frame.down) {
@@ -880,6 +955,7 @@ addEventListener('blur', () => {
 let lastHit = 0,
   lastRoute = 0;
 function animate(ms) {
+  arc.step();
   requestAnimationFrame(animate);
   if (!hero) return;
   const dt = Math.min(0.06, clock.getDelta()),
@@ -1019,7 +1095,7 @@ function animate(ms) {
       f.mote.position.y += 0.42 * Math.sin(pi * k);
       f.mote.quaternion.copy(cam.quaternion);
       if (f.key === 'card') f.mote.rotateZ(k * 10);
-      f.mote.scale.setScalar(1.18 * (1 - Math.max(0, (k - 0.9) * 10)));
+      f.mote.scale.setScalar((f.star ? 1.54 : 1.18) * (1 - Math.max(0, (k - 0.9) * 10)));
       f.mote.visible = k < 1;
     } else {
       f.mote.position.lerpVectors(f.start, f.at, Math.min(1, a * 3));
@@ -1089,9 +1165,16 @@ function connect() {
       }
     }
     if (!hero) return;
+    if (m.type === 'squadState' && !m.leader && (follow?.id || follow?.pin)) follow = null;
+    if (m.type === 'squadPin') {
+      follow = { pin: true, name: '队长集合点', x: m.x, z: m.z };
+      notice('队长标记了集合点 · 跟随箭头前往');
+    }
     if (m.type === 'snapshot') crowd(m.players.filter((q) => D(q, p) < 50));
     if (m.type === 'veilFrame') {
       frame = m;
+      radar.t = m.t;
+      if (m.hunt) Object.assign(radar, { hunt: m.hunt, team: m.team });
       sync(m);
     }
     if (m.type === 'veilPos') {

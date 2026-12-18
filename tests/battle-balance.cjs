@@ -14,7 +14,7 @@ function dps(classId,lv,wand,defense){
     const rolls=classId==='card'?[flip?0:99,crit?0:99]:[crit?0:99];
     return B.rollHit(player,target,{weaponId:id,dmg:R.factors[id]?Math.round(basic*R.factors[id]):basic,forced},100,defense,()=>rolls.shift()).dmg;
   }
-  const flip=classId==='card'?(R.flipChance+(R.boostFlip-R.flipChance)*4/skills.doubleFlip)/100:0, crit=R.critChance/100;
+  const flip=classId==='card'?R.flipChance/100:0, crit=R.critChance/100;
   const normal=(1-flip)*((1-crit)*damage(R.basic.id,false,false)+crit*damage(R.basic.id,false,true))+flip*damage(R.basic.id,true,false);
   let total=normal*1000/R.attackMs(job);
   if(skills.forced)total+=(damage(R.basic.id,false,false,true)-normal)/skills.forced;

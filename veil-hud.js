@@ -1,6 +1,7 @@
+import { paintAtlas } from './veil-ui.js?v=37';
 import { communityPanels } from './community.js?v=35';
 import { magicIcon, classIcons, bindTouchPotion } from './world-icons.js?v=36';
-import { createSquad } from './team-ui.js?v=35';
+import { createSquad } from './team-ui.js?v=37';
 const $ = (id) => document.getElementById(id),
   R = MagicCombat;
 const text = (id, value) => {
@@ -24,6 +25,10 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
   $('btnBagProfile').onclick = () => {
     settings.close();
     ui.open();
+  };
+  $('mwSkills').onclick = () => {
+    settings.close();
+    ui.open('skill');
   };
   $('closeProfile').onclick = () => settings.close();
   $('btnBag').onclick = () => ui.open();
@@ -95,7 +100,8 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
         host = $(id);
       host.replaceChildren();
       R.skills[me.classId].forEach((s, i) => {
-        const n = el(host, 'button', '', () => attack(s.id));
+        const n = el(host, 'button', '', () => (s.id === 'doubleFlip' ? ui.open('skill') : attack(s.id)));
+        ui.bindSkill(n, s.id);
         if (!mobile) n.className = 'actionBtn classSkillBtn desktopOnly';
         const title = el(n, 'span', s.name);
         title.className = 'spLabel';
@@ -156,7 +162,17 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
   function frame(f, me) {
     offset = f.t - Date.now();
     $('hpBar').style.width = (100 * f.hp) / f.max + '%';
-    text('hpText', f.down ? '复活中' : (f.disabled || (f.rooted ? '禁锢' : '')) + ' ' + f.hp + '/' + f.max);
+    text(
+      'hpText',
+      f.down
+        ? '复活中'
+        : (f.disabled || (f.rooted ? '禁锢' : '')) +
+            ' ' +
+            f.hp +
+            '/' +
+            f.max +
+            (f.guard ? ' 盾' + f.guard : '')
+    );
     const left = Math.max(0, (f.potionUntil || 0) - f.t);
     for (const n of [$('btnPotion'), $('abPotion')]) {
       n.disabled = !!left || f.down;
@@ -175,7 +191,7 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
     for (const { s, n, title, i } of controls) {
       if (s.id === 'summon') n.classList.toggle('vSpirit', !!mode);
       const remain = Math.max(0, f.cd[i + 1] - f.t);
-      n.style.setProperty('--cd', Math.min(1, remain / s.cd));
+      n.style.setProperty('--cd', Math.min(1, remain / (s.cd || 1)));
       const fore = s.id === 'foretell' && f.fore;
       n.classList.toggle('foretold', !!fore);
       title.textContent = fore
@@ -194,7 +210,7 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
       $(id).style.setProperty('--cd', Math.min(1, rest / R.attackMs(R.classes[me.classId])));
   }
   const ctx = $('minimap').getContext('2d');
-  function route({ aim, me, place, tip, msg, p, mobs, actors, angle }) {
+  function route({ aim, me, place, tip, msg, p, mobs, actors, angle, radar, follow }) {
     text('qHead', place);
     text('questDesc', tip);
     $('interactPrompt').hidden = !msg;
@@ -216,38 +232,9 @@ export function createHUD({ ui, send, notice, interrupt, attack, leap, hold, run
           (aim.cast ? ' · 注意躲避' : R.range(p, aim) > R.basicRange(me.classId) ? ' · 超出普攻距离' : '')
       );
     }
-    ctx.fillStyle = Veil.safe(p) ? '#24483b' : '#283b4d';
-    ctx.fillRect(0, 0, 264, 264);
-    const dot = (q, color, size, name) => {
-      const x = 132 + (q.x - p.x) * 2.45,
-        y = 132 + (q.z - p.z) * 2.45;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-      if (name) {
-        ctx.font = 'bold 14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(name, x, y - 8);
-      }
-    };
-    for (const h of Veil.houses)
-      dot(h, h.role ? '#ffdb82' : '#70978a', h.role ? 6 : 4, h.role ? h.name.slice(0, 2) : '');
-    for (const m of mobs.values()) dot(m, m.rank ? '#ff9f4a' : '#fc6767', m.rank ? 6 : 3);
-    for (const [id, a] of actors) dot(a.target, squad.member(id) ? '#73ffe0' : '#9fb9ff', 5);
-    ctx.save();
-    ctx.translate(132, 132);
-    ctx.rotate(-angle);
-    ctx.fillStyle = 'white';
-    ctx.beginPath();
-    ctx.moveTo(0, -11);
-    ctx.lineTo(8, 8);
-    ctx.lineTo(0, 4);
-    ctx.lineTo(-8, 8);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#fff';
-    ctx.fillText('N', 132, 19);
+    Object.assign(radar, { leader: squad.leader(), angle, p });
+    paintAtlas(ctx.canvas, p, radar, true, angle, follow, mobs.values());
+    ui.setRadar(radar);
   }
   function receive(m) {
     if (squad.receive(m)) return true;

@@ -4,7 +4,7 @@ const {Run,rooms}=require('./fate-fight');
 const {libs,byId}=require('./fate-cards');
 const Glory=require('./glory');
 const {POTION_MS}=require('../combat');
-function create({db,send,players,now,save,enter,leave,refresh,eligible,clean,armor,power,absorb,sync}){
+function create({turnMonster,evade,db,send,players,now,save,enter,leave,refresh,eligible,clean,armor,power,absorb,sync}){
   let lib;
   libs.then(x=>{lib=x},e=>console.error('Fate dependencies unavailable',e.message));
   const runs=new Map(),active=new Map();
@@ -39,7 +39,7 @@ function create({db,send,players,now,save,enter,leave,refresh,eligible,clean,arm
     send(p.ws,{type:'fatePulse',id:r.id,zones:r.danger(),fx:r.fx.splice(0),shield:r.barrier,hp:p.hp,max:p.maxHp,
       potions:p.potions,seconds:Math.ceil((r.until-now())/1000),left:r.pending+r.alive().length});
   }
-  const io={now,armor,power,absorb,state,
+  const io={turnMonster,predict:evade,now,armor,power,absorb,state,
     inside:(p,x,z,rad)=>Math.hypot(p.x-x,p.z-z)<rad,
     clean(r){
       clean(r.p);

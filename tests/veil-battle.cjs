@@ -53,6 +53,7 @@ function test(job, path) {
   p.z = m[4];
   const fire = (id) => {
     f.act(p, { op: 'skill', id, target: m[0] });
+    if(id==='doubleFlip'){assert.equal(p.skillCdMs[id],undefined);return}
     assert(p.skillCdMs[id] > t, id);
     step(4);
   };
@@ -114,6 +115,7 @@ function test(job, path) {
   assert(frame().list.some((m) => m[7] === 3));
   assert(frame().boss);
   p.hp = 1;
+  p.vbag.manual={foretell:true};p.fore=0; // isolate lethal strike from automatic dodge
   step(42);
   assert(p.vDown);
   step(55);

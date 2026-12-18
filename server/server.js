@@ -33,6 +33,7 @@ const FOUNTAIN_HEAL_PER_SEC = 6;    // 泉边回血速度
 const HOSPITAL_HEAL = { x: 50, z: 69.5, r: 10, perSec: 10 }; // 奥莱医院门口治疗区：站在医院前自动回血
 
 const Rules=require('../combat.js');
+const Master=require('./mastery');
 const Battle=require('./battle.js');
 const {classes:CLASSES,inSafeZone,sightBlocked,SIGHT_BLOCKERS}=Rules;
 // 魔术服饰店装备（奥莱街）：带属性 + 改变外观；死亡不掉。
@@ -943,7 +944,7 @@ function publicCharacter(c) {
     wandId: c.wandId || '',
     gold: c.gold,
     kills: c.kills || 0,
-    foretold:!!c.foretold,
+    foretold:!!c.fore, guard:c.guardUntil>now()?c.guard:0,
     potions: c.potions || 0,
     silver: normalizeSilver(c.silver),
     quests: ensureQuests(c),
@@ -1173,7 +1174,7 @@ function sceneSession(p){
   send(p.ws,{type:'session',status:'alive',identityId:p.identityId,character:publicCharacter(p),serverTime:now()});
   sendPickups(p.ws);
 }
-const arena={players,db,send,save:saveCharacter,sync:syncNpcs,hit:theaterHitPlayer,
+const arena={turnMonster,evade,players,db,send,save:saveCharacter,sync:syncNpcs,hit:theaterHitPlayer,
   roster:id=>squad.roster(id),
   eligible:p=>!veil.trading(p)&&!drivenCar(p)&&!p.racing&&!p.muscleSuit&&!p.quizPending&&!p.star&&
     !(now()<p.stunUntil||now()<p.sleepUntil||now()<(p.lastCombatAt||0)+5000),
@@ -1194,7 +1195,7 @@ const arena={players,db,send,save:saveCharacter,sync:syncNpcs,hit:theaterHitPlay
   refresh(p){if(players.get(p.identityId)===p)sendCombat(p)}
 };
 const encore=require('./encore').create(arena);
-const fate=require('./fate').create({...arena,now,armor:playerArmor,power:skillPower,absorb:Companions.absorb,
+const fate=require('./fate').create({...arena,now,armor:playerArmor,power:skillPower,absorb:wardDamage,
   eligible:p=>arena.eligible(p)&&!encore.has(p),
   clean(p){
     p.combatEpoch++;Companions.reset(p);
@@ -1295,9 +1296,9 @@ function carCollision(veh,driver,at){
 // 冷却按角色保存到短期内存，刷新页面沿用原截止时间，不写入存档。
 const actionDeadlines=new Map();
 function keepDeadlines(p){
-  const {potionUntil,attackUntil,gcdUntil,skillCdMs,petNextAt,petEquipAt,lastCombatAt,sleepUntil,controlResistUntil,foretold}=p;
-  const expires=Math.max(potionUntil||0,sleepUntil||0,controlResistUntil||0,foretold?now()+300000:0,petNextAt||0,petEquipAt||0,(lastCombatAt||0)+5000,attackUntil||0,gcdUntil||0,...Object.values(skillCdMs||{}));
-  if(expires>now())actionDeadlines.set(p.identityId,{potionUntil,sleepUntil,controlResistUntil,foretold,attackUntil,gcdUntil,skillCdMs,petNextAt,petEquipAt,lastCombatAt,expires});
+  const {potionUntil,attackUntil,gcdUntil,skillCdMs,petNextAt,petEquipAt,lastCombatAt,sleepUntil,controlResistUntil,fore}=p;
+  const expires=Math.max(potionUntil||0,sleepUntil||0,controlResistUntil||0,fore?now()+300000:0,petNextAt||0,petEquipAt||0,(lastCombatAt||0)+5000,attackUntil||0,gcdUntil||0,...Object.values(skillCdMs||{}));
+  if(expires>now())actionDeadlines.set(p.identityId,{potionUntil,sleepUntil,controlResistUntil,fore,attackUntil,gcdUntil,skillCdMs,petNextAt,petEquipAt,lastCombatAt,expires});
   for(const [id,v] of actionDeadlines)if(v.expires<=now())actionDeadlines.delete(id);
 }
 function deactivateSession(session) {
@@ -1629,11 +1630,12 @@ function handleCast(session,msg) {
   if(!pick) return combatReply(p,'basic',0,'没有可攻击的目标 · 检查距离和遮挡');
   const target=pick.target, targetId=target.identityId || target.id;
   const profile=Battle.attackProfile(p,pick.d);
-  p.attackUntil=at+Math.round(profile.cooldownMs/(p.fate?.rate||1));
-  const dmg=Math.round(Rules.power(cls,p.level,wandAtk(p))*(fitnessActive(p,at)?1.05:1));
+  const quick=Master.path(p,'doubleFlip');
+  p.attackUntil=at+Math.round(profile.cooldownMs/(p.fate?.rate||1)/(quick<0&&p.haste>at?1.05-.1*quick:1));
+  const dmg=Math.round(Rules.power(cls,p.level,wandAtk(p))*(1+.05*Master.path(p,"basic"))*(fitnessActive(p,at)?1.05:1));
   const fx=Rules.effectFor(cls.id,p.wandId),flipBoost=at<p.flipUntil;
-  const forced=!!p.forcedBoost && at<p.forcedBoostUntil;
-  p.forcedBoost=false; p.forcedBoostUntil=0;
+  const power=Master.consume(p,at),forced=!!power;
+  if(forced)combatReply(p,'forced',p.skillCdMs.forced);
   const x=p.x,y=(p.y||0)+2,z=p.z;
   const dx=target.x-x,dy=(target.y||0)+1.45-y,dz=target.z-z;
   const length=Math.hypot(dx,dy,dz)||1;
@@ -1647,9 +1649,9 @@ function handleCast(session,msg) {
        blocked(origin.x,origin.z,target.x,target.z)){
       return combatReply(p,'miss',0,'目标已离开或受到保护');
     }
-    applyStrike(p,target,pick.npc,{weaponId:w.id,dmg,forced,fx,flipBoost},impact);
+    applyStrike(p,target,pick.npc,{weaponId:w.id,dmg,forced,power,fx,flipBoost},impact);
   });
-  broadcast({type:'cast',castId,from:p.identityId,name:p.name,classId:p.classId,
+  broadcast({type:'cast',castId,from:p.identityId,name:p.name,classId:p.classId,star:Master.path(p,'basic')===3,
     targetId,weaponId:w.id,fx,plus:p.glory?.plus||0,color:Rules.effects[fx].color,dmg,speed:w.speed,x,y,z,
     dx:dx/length,dy:dy/length,dz:dz/length,flightMs:profile.startupMs,
     until:p.attackUntil,serverTime:at},null,p.room||'world');
@@ -1683,7 +1685,7 @@ function killPlayer(target, attacker, weaponId = '') {
   if(deathRoom==='theater'){ target.room='world'; target.hall=false; }
   target.state = 'dead';
   target.combatEpoch=(target.combatEpoch||0)+1;
-  target.forcedBoost=false;target.foretold=false;target.flipUntil=target.ribbonUntil=0;
+  target.forcedBoost=false;target.foretold=false;target.fore=target.guard=target.forced=0;target.flipUntil=target.ribbonUntil=0;
   target.hp = 0;
   target.deathSeq = (target.deathSeq || 0) + 1;
   target.deadUntil = at + 10000;
@@ -1758,7 +1760,7 @@ const npcs = [
 function spawnNpc(n,spot) {
   Battle.endWindup(n);
   n.spawnSeq=(n.spawnSeq||0)+1;
-  n.ribbonUntil=n.sleepUntil=n.slowUntil=n.controlResistUntil=0;
+  n.controller=null;n.confused=n.frozen=n.weaken=n.ribbonUntil=n.sleepUntil=n.slowUntil=n.controlResistUntil=0;
   [n.x,n.z] = spot;
   if(n.hostile)Rules.pushWalls(n,.45);
   Object.assign(n,{goal:null,target:null,aggroUntil:0,angle:0,moving:false,tx:n.x,tz:n.z,dmgBy:{},homeX:n.x,homeZ:n.z});
@@ -2125,10 +2127,10 @@ refreshRaid(now());
 function activeNpcs(room='world') {
   const at=now();
   const list=room.startsWith('encore-fate-')?fate.units(room):room.startsWith('encore-')?encore.units(room):room==='theater'?theaterNpcs:npcs.filter(n=>n.room!=='theater');
-  return list.filter(n=>n.hp>0).map(({id,name,hostile,x,y,z,hp,maxHp,radius,windup,castMs,tx,tz,angle,moving,rank,gate,fan,host,targetId,vulnerableUntil,mode,modelKind,questKind,gender,sleepUntil,slowUntil,ribbonUntil,inCar,level,armor,room,windupKind,aoeRange,tint}) => {
+  return list.filter(n=>n.hp>0).map(({id,name,hostile,x,y,z,hp,maxHp,radius,windup,castMs,tx,tz,angle,moving,rank,gate,fan,host,targetId,vulnerableUntil,mode,modelKind,questKind,gender,sleepUntil,slowUntil,weaken,confused,inCar,level,armor,room,windupKind,aoeRange,tint}) => {
     const castLeft=Math.max(0,(windup||0)-at);
     return {id,name,hostile,tint,x,y:(y??(host?0:undefined)),z,hp,maxHp,radius,windup,castLeft,castMs:castLeft>0?(castMs||0):0,windupKind:windupKind||null,windupRadius:windupKind==='aoe'?(aoeRange||6):undefined,
-      tx,tz,angle,moving,rank,gate,fan,host,targetId,marked:vulnerableUntil>at,asleep:sleepUntil>at,slowed:slowUntil>at,ribbon:ribbonUntil>at,mode:mode||null,modelKind:modelKind||null,questKind:questKind||null,gender:gender||undefined,inCar:!!inCar,level:level||1,armor:armor||0,room:room||'world',snackStock:host?ensureSnack(at):undefined};
+      tx,tz,angle,moving,rank,gate,fan,host,targetId,marked:vulnerableUntil>at,asleep:sleepUntil>at,slowed:slowUntil>at,ribbon:weaken>at,confused:confused>at||undefined,mode:mode||null,modelKind:modelKind||null,questKind:questKind||null,gender:gender||undefined,inCar:!!inCar,level:level||1,armor:armor||0,room:room||'world',snackStock:host?ensureSnack(at):undefined};
   });
 }
 function syncNpcs(room='world') {
@@ -2147,7 +2149,7 @@ function queueNpcUpdate(n){
   if(!npcFlush) npcFlush=setTimeout(syncNpcs,50);
 }
 function hunt(n,at,visitors){
-  if (at < (n.sleepUntil || 0)) { Battle.endWindup(n); n.moving = false; return; }
+  if (turnMonster(n,at) || at < (n.sleepUntil || 0)) { Battle.endWindup(n); n.moving = false; return; }
   const distance=p=>Math.hypot(p.x-n.x,p.z-n.z);
   const aggro=p=>p.identityId===n.target&&at<(n.aggroUntil||0);
   const questLocal = p => !!n.questKind && !sanctuaryAt(p.x,p.z) && distance(p)<10; // 任务怪：只豁免索敌区域，距离与普通怪新索敌阈值一致（原来 40m 会隔空追杀）
@@ -2164,11 +2166,11 @@ function hunt(n,at,visitors){
     for(const p of visitors){
       if(!valid(p) || Battle.immune(p,at) || sightBlocked(n.x,n.z,p.x,p.z) || Math.hypot(p.x-n.tx,p.z-n.tz)>n.radius) continue;
       if(!n.rank && (p.x-n.x)*Math.sin(n.angle)+(p.z-n.z)*Math.cos(n.angle)<distance(p)*.5) continue;
-      const dodged=Battle.avoids(p);
+      const dodged=evade(p,n,at);
       Battle.protect(p,650,at);
       const base=n.rank==='boss'?20:n.rank==='elite'?12:8;
-      const raw=base*Rules.incomingDamageMul(n.level||1,p.level||1)*(at<n.ribbonUntil ? .7 : 1);
-      const dmg=dodged?0:Companions.absorb(p,Rules.mitigate(raw,playerArmor(p)),at);
+      const raw=base*Rules.incomingDamageMul(n.level||1,p.level||1)*(at<n.weaken ? .8 : 1);
+      const dmg=dodged?0:wardDamage(p,Rules.mitigate(raw,playerArmor(p)),at);
       if(!dodged)Companions.note(p,n,at,true);
       if(dmg>0){p.sleepUntil=0;p.lastCombatAt=at;}
       p.hp=Math.max(0,p.hp-dmg);
@@ -2787,15 +2789,15 @@ function engageTheater(at, target=null){
 }
 function theaterHitPlayer(n,p,base,at,weaponId){
   if(!p || p.hp<=0 || p.state!=='alive')return;
-  if(p.classId==='mentalist' && p.foretold){
-    p.foretold=false; sendCombat(p);
+  if(evade(p,n,at)){
+    sendCombat(p);
     send(p.ws,{type:'hit',from:n.id,name:n.name,weaponId,dmg:0,dodged:true,hp:Math.ceil(p.hp),maxHp:p.maxHp});
     return;
   }
   const levelMul=Rules.incomingDamageMul(n.level||1,p.level||1);
-  const ribbon=at<(p.ribbonUntil||0)?.7:1;
+  const ribbon=at<n.weaken ? .8 : 1;
   const raw=base*levelMul*ribbon;
-  const dmg=Companions.absorb(p,Rules.mitigate(raw,playerArmor(p)),at);
+  const dmg=wardDamage(p,Rules.mitigate(raw,playerArmor(p)),at);
   if(dmg>0){ p.sleepUntil=0; p.lastCombatAt=at; }
   p.hp=Math.max(0,p.hp-dmg);
   send(p.ws,{type:'hit',from:n.id,name:n.name,weaponId,dmg,resisted:levelMul>1.01,hp:Math.ceil(p.hp),maxHp:p.maxHp});
@@ -2835,6 +2837,7 @@ function theaterTick(at){
   }
   for(const n of theaterNpcs){
     if(!n.hp){ n.moving=false; continue; }
+    if(turnMonster(n,at)){Battle.endWindup(n);n.moving=false;continue;}
     // 半血召唤：死掉的托儿补回，场上最多 2 名
     if(n===boss && !boss.resummoned && boss.hp<=boss.maxHp*.5 && boss.hp>0){
       boss.resummoned=true;
@@ -2973,6 +2976,47 @@ function npcTick() {
   syncNpcs();
 }
 const CLASS_SKILLS=Rules.skills;
+function feedback(p,tag,to=p,n=0,from=p){
+  broadcast({type:'magic37',tag,from:p.identityId,id:to.identityId||to.id,sx:from.x,sz:from.z,x:to.x,z:to.z,n},null,p.room||'world');
+}
+function evade(p,m,at){
+  if(!p.identityId||!Master.dodge(p,at))return false;
+  combatReply(p,'foretell',p.skillCdMs?.foretell||0);
+  feedback(p,'闪避');
+  const a=Master.path(p,'foretell');
+  if(a<0&&m?.hp>0&&legalTarget(p,m,at))applyStrike(p,m,m.hostile?m:null,{weaponId:'reflect',dmg:Math.round(skillPower(p)*-.3*a)},at);
+  return true;
+}
+function wardDamage(p,n,at){
+  return Master.absorb(p,Companions.absorb(p,n,at),at,lv=>{
+    feedback(p,'破盾');
+    if(lv)for(const u of roomNpcs(p)){
+      if(!legalTarget(p,u,at)||Rules.range(p,u)>4)continue;
+      if(!u.rank&&!u.theaterBoss&&!combatRoom(p)){
+        const d=Rules.range(p,u)||1,x=u.x+3*(u.x-p.x)/d,z=u.z+3*(u.z-p.z)/d;
+        if(Math.hypot(x,z)<WORLD_R&&!inSafeZone(x,z)&&!sightBlocked(u.x,u.z,x,z))Object.assign(u,{x,z});
+      }
+      applyStrike(p,u,u,{weaponId:'burst',dmg:Math.round(skillPower(p)*(.4+.4*lv))},at);
+    }
+  });
+}
+function turnMonster(n,at){
+  if(n.frozen>at)return true;
+  if(!(n.confused>at))return false;
+  const p=players.get(n.controller);
+  if(!p||!p.hp||!legalTarget(p,n,at)||Rules.range(n,p)>32)return false;
+  if(!(n.turnHit>at)){
+    n.turnHit=at+950;
+    const victim=roomNpcs(p).find(u=>u!==n&&legalTarget(p,u,at)&&Rules.range(n,u)<8&&Rules.range(p,u)<32&&!sightBlocked(n.x,n.z,u.x,u.z));
+    if(victim){feedback(p,'混乱',victim,0,n);applyStrike(p,victim,victim,{weaponId:'confuse',dmg:Math.round((n.rank?14:8)*n.fury)},at)}
+    else{
+      n.angle=Math.random()*Math.PI*2;
+      const x=n.x+.75*Math.sin(n.angle),z=n.z+.75*Math.cos(n.angle);
+      if(!combatRoom(p)&&Math.hypot(x,z)<WORLD_R&&!inSafeZone(x,z)&&!sightBlocked(n.x,n.z,x,z))Object.assign(n,{x,z});
+    }
+  }
+  return true;
+}
 function skillPower(p){
   return Math.round(Rules.power(classOf(p),p.level,wandAtk(p))*(fitnessActive(p,now())?1.05:1));
 }
@@ -2994,7 +3038,7 @@ function bonfireTick(at){
     const blocked=combatRoom(owner)?(()=>false):sightBlocked;
     Battle.area(owner,'bonfire',[...players.values(),...roomNpcs(owner)],
       t=>legalTarget(owner,t,at) && (!t.identityId || squad.canAttack(owner,t,b.mode)) && Rules.range(t,b)<=b.radius && !blocked(b.x,b.z,t.x,t.z),
-      t=>applyStrike(owner,t,t.hostile?t:null,{weaponId:'bonfire',dmg:b.dps},at));
+      t=>applyStrike(owner,t,t.hostile?t:null,{weaponId:'bonfire',dmg:b.dps+(!b.ticks?b.boom||0:0)},at));
   }
 }
 
@@ -3026,7 +3070,10 @@ function spiritTick(at) {
       const tgt = sp.targetId ? (players.get(sp.targetId) || roomNpcs(owner).find(n => n.id === sp.targetId)) : null;
       if(legalTarget(owner,tgt,at) && !(at<tgt.sleepUntil) && Rules.range(tgt,sp)<=2.2 && (combatRoom(owner)||!sightBlocked(owner.x,owner.z,tgt.x,tgt.z))) {
         sp.nextAt = at + 1250;
-        applyStrike(owner, tgt, tgt.hostile ? tgt : null, { weaponId:'spirit',dmg:Math.round(skillPower(owner)*Rules.factors.spirit) }, at);
+        const a=Master.path(owner,'summon'),val=skillPower(owner)*Rules.factors.spirit;
+        applyStrike(owner,tgt,tgt.hostile?tgt:null,{weaponId:'spirit',dmg:Math.round(val)},at);
+        if(a>0){feedback(owner,'火灵',tgt);areaStrike(owner,'ember',at,u=>!u.identityId&&Rules.range(u,tgt)<3,Math.round(.36*a*val))}
+        if(a<0){tgt.slowUntil=at+1300;Master.heal(owner,2-a*2);feedback(owner,'水灵',tgt);sendCombat(owner)}
       }
     }
   }
@@ -3346,7 +3393,7 @@ function handleSpecial(session, msg) {
     if (sk.id === 'taunt' && t.gender !== 'male') continue;
     if (Math.hypot(t.x - p.x, t.z - p.z) > sk.range) continue;
     if (at < (t.shieldUntil || 0)) continue;
-    if(sk.pct>0 && Battle.avoids(t)){
+    if(sk.pct>0 && evade(t,p,at)){
       send(t.ws,{type:'hit',from:p.identityId,name:p.name,weaponId:sk.id,dmg:0,dodged:true,hp:t.hp,maxHp:t.maxHp});
       sendCombat(t);
       continue;
@@ -3358,7 +3405,7 @@ function handleSpecial(session, msg) {
       broadcast({ type: 'chat', from: t.identityId, name: t.name, text: sk.victimLine, kind: 'special' }, t, room);
     }
     if (sk.pct > 0) {
-      const dmg = Companions.absorb(t,Math.max(1, Math.round((t.maxHp || 100) * sk.pct)),at);
+      const dmg = wardDamage(t,Math.max(1, Math.round((t.maxHp || 100) * sk.pct)),at);
       Companions.note(t,p,at,true);
       if(dmg>0)t.sleepUntil=0;
       t.hp = Math.max(0, t.hp - dmg);
@@ -3388,7 +3435,8 @@ function classSkill(p,msg) {
   const defs=CLASS_SKILLS[p.classId]||[];
   const def=msg.skillId ? defs.find(d=>d.id===msg.skillId) : defs[0];
   if(!def)return;
-  const id=def.id;
+  const id=def.id,a=Master.path(p,id),lv=Math.abs(a);
+  if(id==='doubleFlip')return;
   p.skillCdMs ||= {};
   if(at<(p.skillCdMs[id]||0)) return combatReply(p,id,p.skillCdMs[id],def.name+'冷却中');
   if(at<(p.gcdUntil||0)) return combatReply(p,'lock',p.gcdUntil,'技能准备中');
@@ -3396,41 +3444,58 @@ function classSkill(p,msg) {
   const event={type:'classSkill',id,from:p.identityId,name:p.name,x:p.x,z:p.z,angle,cd:def.cd};
   const damage=Math.round(skillPower(p)*(Rules.factors[id]||1));
   const fail=text=>sendError(p.ws,def.name+'：'+text,'skill');
-  const requiresTarget=['pull','dove','snowfall','hypnosis','ribbon'].includes(id);
-  const pick=requiresTarget?pickSkillTarget(p,msg):null;
+  const requiresTarget=['pull','snowfall','hypnosis'].includes(id)||(id==='dove'&&a>=0);
+  const pick=requiresTarget?pickSkillTarget(p,msg,id==='dove'?20:Rules.skillRange):null;
   if(requiresTarget && !pick) return fail('没有可见的射程内目标');
   const t=pick?.target;
   if(p.fate&&t?.tags?.includes('霸体')&&['hypnosis','pull'].includes(id))return fail('霸体免疫控制');
   if(t){event.tx=t.x;event.tz=t.z;}
   switch(id){
-    case 'doubleFlip':
-      p.flipUntil=at+4000;
-      break;
     case 'foretell':
-      if(p.foretold)return fail('已准备好闪避下一击');
-      p.foretold=true;
-      sendCombat(p);
+      if(p.fore)return fail('已准备好闪避下一击');
+      p.fore=a>0?2:1; sendCombat(p);break;
+    case 'suggestion': {
+      event.healed=0;
+      for(const q of players.values()){
+        if(q!==p&&(!(a>0)||!squad.same(p.identityId,q.identityId)||squad.canAttack(p,q)))continue;
+        if(!q.hp||p.room!==q.room||Rules.range(q,p)>8+2*lv)continue;
+        const add=Master.heal(q,q.maxHp*(a>0 ? .14+.02*lv : a<0 ? .18+.17*lv/3 : .18));
+        if(add){event.healed+=add;feedback(p,'治疗',q,add);saveCharacter(q);sendCombat(q)}
+      }
+      if(!event.healed)return fail('生命已满');
       break;
-    case 'suggestion':
-      if(p.hp>=p.maxHp)return fail('生命已满');
-      event.healed=Math.min(p.maxHp-p.hp,Math.round(p.maxHp*.18));
-      p.hp+=event.healed;saveCharacter(p);sendCombat(p);
+    }
+    case 'ribbon':Master.shield(p,at);feedback(p,'彩带');break;
+    case 'fan': {
+      event.full=a>0;
+      const victims=[...roomNpcs(p),...players.values()].filter(u=>legalTarget(p,u,at)&&Rules.range(p,u)<=10&&(a>0||(u.x-p.x)*fx+(u.z-p.z)*fz>=-1e-8)&&(combatRoom(p)||!sightBlocked(p.x,p.z,u.x,u.z)));
+      event.hits=victims.length;
+      for(const u of victims){
+        applyStrike(p,u,u.hostile?u:null,{weaponId:id,dmg:Math.round(skillPower(p)*(1.9+.14*Math.max(0,a)))},at);
+        if(a<0){
+          const epoch=p.combatEpoch,gen=u.spawnSeq,mode=squad.mode(p);
+          for(let i=1;i<=3;i++)setTimeout(()=>{
+            if(players.get(p.identityId)===p&&p.hp>0&&p.combatEpoch===epoch&&u.spawnSeq===gen&&legalTarget(p,u,now())&&(!u.identityId||(players.get(u.identityId)===u&&squad.canAttack(p,u,mode))))
+              applyStrike(p,u,u.hostile?u:null,{weaponId:'bleed',dmg:Math.round(skillPower(p)*(.14+.1*lv))},now());
+          },900*i)
+        }
+      }
       break;
-    case 'ribbon':
-      if(t.theaterBoss) return fail('孙峥免疫控制');
-      t.ribbonUntil=at+4000;
-      if(t.identityId && at<p.shieldUntil){p.shieldUntil=0;sendCombat(p);}
-      if(t.hostile)queueNpcUpdate(t);
-      break;
-    case 'fan':
-      event.hits=areaStrike(p,id,at,q=>Number.isFinite(Rules.score(p,q,angle,6,180/2)),damage);
-      if(!event.hits) return fail('正面 6 米内没有敌人');
-      break;
+    }
     case 'pull': {
-      if(t.rank==='boss' || t.theaterBoss || (t.identityId && drivenCar(t))) return fail(t.theaterBoss?'孙峥免疫控制':'目标拉不动');
+      if(t.rank==='boss'||t.boss||t.theaterBoss){
+        const d=Rules.range(p,t)||1,x=t.x-2*(t.x-p.x)/d,z=t.z-2*(t.z-p.z)/d;
+        if((inTrial(p)&&Math.hypot(x,z)>12)||(!combatRoom(p)&&(Math.hypot(x,z)>WORLD_R||inSafeZone(x,z)||sightBlocked(p.x,p.z,x,z))))return fail('落点不可用');
+        Object.assign(p,{x,z,y:0});send(p.ws,{type:'relocate',x,z});applyStrike(p,t,t,{weaponId:id,dmg:Math.round(damage*.6)},at);break;
+      }
+      if(t.identityId && drivenCar(t))return fail('目标拉不动');
       const x=p.x+fx*2,z=p.z+fz*2;
       if(inTrial(p)?Math.hypot(x,z)>12:(Math.hypot(x,z)>WORLD_R-.5 || inSafeZone(x,z) || sightBlocked(p.x,p.z,x,z) ||
         sightBlocked(t.x,t.z,x,z))) return fail('落点不可用');
+      if(a>0)for(const [j,u] of roomNpcs(p).filter(v=>v!==t&&v.rank!=='boss'&&!v.boss&&!v.theaterBoss&&legalTarget(p,v,at)&&Rules.range(v,p)<=30&&(combatRoom(p)||!sightBlocked(v.x,v.z,x,z))).slice(0,1+a).entries()){
+        Object.assign(u,{x:x+.35*Math.cos(angle)*j,z:z-.35*Math.sin(angle)*j,moving:false});Battle.endWindup(u);
+      }
+      if(a<0){if(t.identityId)t.stunUntil=at+500+500*lv;else t.frozen=at+500+500*lv}
       Object.assign(t,{x,z,y:0,moving:false});
       if(t.identityId){
         if(at<p.shieldUntil){p.shieldUntil=0;sendCombat(p);}
@@ -3444,19 +3509,21 @@ function classSkill(p,msg) {
       break;
     }
     case 'forced':
-      p.forcedBoost=true;p.forcedBoostUntil=at+8000;
-      break;
+      Master.force(p,at);break;
     case 'dove': {
-      const epoch=p.combatEpoch;
-      event.delay=360;
-      Battle.delayed(id,event.delay,()=>{
-        if(players.get(p.identityId)!==p || p.hp<=0 || (p.hall&&!combatRoom(p)) || epoch!==p.combatEpoch) return;
-        if(!legalTarget(p,t,now()) || (t.identityId && players.get(t.identityId)!==t)) {
-          combatReply(p,'miss',0,'出鸽落空');return;
-        }
-        applyStrike(p,t,pick.npc,{weaponId:id,dmg:damage},now());
-      });
-      break;
+      event.pierce=a<0;
+      const epoch=p.combatEpoch,mode=squad.mode(p);let hop=0;const pool=[...roomNpcs(p),...players.values()];
+      Master.bird(p,t,a,angle,(q,d)=>pool.filter(u=>legalTarget(p,u,at)&&Rules.range(q,u)<=d&&(combatRoom(p)||!sightBlocked(q.x,q.z,u.x,u.z))).sort((u,v)=>Rules.range(q,u)-Rules.range(q,v)),(u,mul,from)=>{
+        const gen=u.spawnSeq, d=Math.round(skillPower(p)*mul),index=hop++;
+        if(a>=0)feedback(p,'出鸽',u,index,from);
+        // Revalidate each bounce when it arrives. Peace mode and map changes cancel late hits.
+        setTimeout(()=>{
+          const impact=now();
+          if(players.get(p.identityId)!==p||p.hp<=0||p.combatEpoch!==epoch)return;
+          if(u.spawnSeq!==gen||!legalTarget(p,u,impact)||(u.identityId&&(players.get(u.identityId)!==u||!squad.canAttack(p,u,mode))))return combatReply(p,'miss',0);
+          applyStrike(p,u,u.hostile?u:null,{weaponId:id,dmg:d},impact);
+        },a<0?Math.round(Rules.range(p,u)*28):270+index*180);
+      });break;
     }
     case 'bonfire': {
       const max=Rules.skillRange;
@@ -3468,16 +3535,16 @@ function classSkill(p,msg) {
       const x=clamp(p.x+(ax-p.x)*scale,p.room==='theater'?-8.6:-WORLD_R,p.room==='theater'?8.6:WORLD_R);
       const z=clamp(p.z+(az-p.z)*scale,p.room==='theater'?-12.5:-WORLD_R,p.room==='theater'?19.4:WORLD_R);
       if(!Number.isFinite(x+z)||(p.room!=='theater'&&Math.hypot(x,z)>WORLD_R) || (!combatRoom(p)&&sightBlocked(p.x,p.z,x,z))) return fail('落点不可用');
-      const radius=2.8,dur=4000;
+      const radius=2.8+.7*Math.max(0,a),dur=4000+Math.max(0,a)*1000;
       event.zoneId=p.identityId+':'+at;
-      bonfires.push({mode:squad.mode(p),id:event.zoneId,ownerId:p.identityId,epoch:p.combatEpoch,x,z,radius,until:at+dur,nextTick:at,dps:damage,ticks:4,room:p.room||'world'});
+      bonfires.push({mode:squad.mode(p),id:event.zoneId,ownerId:p.identityId,epoch:p.combatEpoch,x,z,radius,until:at+dur,nextTick:at,dps:damage,boom:a<0?Math.round(skillPower(p)*lv*.6):0,ticks:dur/1000,room:p.room||'world'});
       Object.assign(event,{x,z,radius,dur});
       bonfireTick(at);
       break;
     }
     case 'snowfall':
-      Object.assign(event,{x:t.x,z:t.z,radius:4});
-      areaStrike(p,id,at,q=>Rules.range(t,q)<=4 && (combatRoom(p)||!sightBlocked(t.x,t.z,q.x,q.z)),damage);
+      Object.assign(event,{x:t.x,z:t.z,radius:4+Math.max(0,a)});
+      areaStrike(p,id,at,q=>Rules.range(t,q)<=event.radius && (combatRoom(p)||!sightBlocked(t.x,t.z,q.x,q.z)),damage);
       break;
     case 'summon': {
       const mode=['attack','follow','stop'].includes(msg.mode)?msg.mode:'attack';
@@ -3495,27 +3562,24 @@ function classSkill(p,msg) {
       break;
     }
     case 'hypnosis': {
-      if(t.theaterBoss) return fail('孙峥免疫催眠');
-      const bossTarget=t.rank==='boss';
-      if(at<(t.controlResistUntil||0)) return fail('目标暂时免疫控制');
-      event.asleep=!t.identityId || crypto.randomInt(100)<70;
-      if(event.asleep){
-        t.sleepUntil=at+Rules.sleepMs;
-        event.sleepUntil=t.sleepUntil;
-        t.controlResistUntil=at+(bossTarget?8000:Rules.sleepMs);
-        t.moving=false;
-        if(t.hostile){Battle.endWindup(t);queueNpcUpdate(t);}
-        else {
-          if(at<p.shieldUntil){p.shieldUntil=0;sendCombat(p);}
-          send(t.ws,{type:'hit',from:p.identityId,name:p.name,weaponId:id,dmg:0,hp:t.hp,maxHp:t.maxHp,sleepUntil:t.sleepUntil,text:'你被催眠了！'});
-          sendCombat(t);
+      if(at<t.controlResistUntil)return fail('目标暂时免疫控制');
+      const all=[t,...roomNpcs(p).filter(u=>u!==t&&Rules.range(t,u)<5&&legalTarget(p,u,at)&&!(u.controlResistUntil>at))];
+      for(const u of all.slice(0,a>0?[1,2,3,5][lv]:1)){
+        if(u.identityId){
+          event.asleep=true;event.sleepUntil=u.sleepUntil=at+2000;u.controlResistUntil=at+5000;sendCombat(u);continue;
         }
+        if(u.theaterBoss||u.boss||u.rank==='boss'){u.weaken=at+5000;u.controlResistUntil=at+7000}
+        else {
+          u.controller=p.identityId;u.confused=at+(5000-1000*Math.min(0,a))*(u.rank==='elite' ? .5 : 1);u.fury=1-.2*Math.min(0,a);
+          u.controlResistUntil=u.confused+1500;u.moving=false;Battle.endWindup(u);
+        }
+        feedback(p,u.weaken>at?'弱攻':'混乱？',u);queueNpcUpdate(u);
       }
       break;
     }
     default:return;
   }
-  p.skillCdMs[id]=at+Math.round(def.cd*(p.fate?.cd||1));
+  p.skillCdMs[id]=at+Master.cooldown(p,id,def.cd);
   p.gcdUntil=at+Rules.skillLock;
   broadcast({...event,until:p.skillCdMs[id],lockUntil:p.gcdUntil,serverTime:at},null,p.room||'world');
 }
@@ -3762,7 +3826,7 @@ function applyStrike(attacker,target,npc,rec,at) {
     if (sp && sp.mode === 'attack' && !rec.pet) sp.targetId = target.identityId || target.id || null;
   }
   // Consume the single prediction only at impact, after invulnerability checks.
-  if (Battle.avoids(target)) {
+  if (rec.weaponId!=='reflect'&&evade(target,attacker,at)) {
     sendCombat(target);
     send(target.ws, { type: 'hit', from: attacker.identityId || attacker.id || '', name: attacker.name || '', weaponId: rec.weaponId, dmg: 0, dodged: true,
       hp: Math.ceil(target.hp), maxHp: target.maxHp,
@@ -3776,13 +3840,21 @@ function applyStrike(attacker,target,npc,rec,at) {
   const run=attacker.fate;
   if(npc?.room?.startsWith('encore-fate-')&&(!run||run.id!==npc.room||run.phase!=='fight'||!run.units.includes(npc)))return;
   const bonus=run?.strike(npc,rec,rolled);
-  const dmg=Companions.absorb(target,bonus?.dmg??rolled,at),crit=rolledCrit||!!rec.petCrit||!!bonus?.crit;
+  const dmg=wardDamage(target,bonus?.dmg??rolled,at),crit=rolledCrit||!!rec.petCrit||!!bonus?.crit;
   if(attacker.identityId&&!rec.pet&&rec.weaponId!=='spirit')Companions.note(attacker,target,at,false);
   if(target.identityId)Companions.note(target,attacker,at,true);
-  if(rec.weaponId==='snowfall') target.slowUntil=at+2000;
+  if(rec.weaponId==='snowfall'){
+    const a=Master.path(attacker,'snowfall');
+    target.slowUntil=at+2000+1000*Math.max(a,0);
+    if(a<0){if(target.identityId)target.stunUntil=at-a*700;else target.frozen=at+Math.min(target.rank==='boss'?800:2100,-a*700)}
+  }
   if(dmg>0)target.sleepUntil=0;
   const dealt=Math.min(target.hp,dmg);
   target.hp = Math.max(0, target.hp - dmg);
+  if(basic&&attacker.classId==='card'){
+    if(Master.heal(attacker,dealt*.03))sendCombat(attacker);
+    if(doubleFlip&&Master.path(attacker,'doubleFlip')<0)attacker.haste=at+2400;
+  }
   if (attacker.identityId) attacker.lastCombatAt = at;
   if (target.identityId) target.lastCombatAt = at;
 
@@ -3801,6 +3873,10 @@ function applyStrike(attacker,target,npc,rec,at) {
       npc.turnAt=at+9000;
       if(npc.room==='theater')engageTheater(at);
       // 普通伤害只改变仇恨，保留当前蓄力与攻击后摇。
+    }
+    if(!npc.hp&&attacker.classId==='stage'&&rec.weaponId!=='finale'&&crypto.randomInt(100)<20){
+      feedback(attacker,'谢幕',npc);
+      areaStrike(attacker,'finale',at,q=>!q.identityId&&Rules.range(q,npc)<3,Math.round(skillPower(attacker)*.8));
     }
     if(run){run.proc(npc,rec,dealt);return}
     if(!npc.hp){if(inTrial(attacker))encore.killed(npc);else finishEnemy(npc,at,attacker.identityId||attacker.assistId);}
@@ -4787,6 +4863,8 @@ function snapshotPlayer(p, at) {
 }
 function sendSnapshots() {
   const at = now();
+  const playing=[...players.values()].filter(p=>p.room==='world'||combatRoom(p));
+  for(const p of playing)if(Master.aura(p,playing,squad,now()))sendCombat(p);
   try{veil.tick()}catch(e){console.error("veil tick",e.message)}
   try{manchesterTick(at)}catch(e){console.error("manchester tick",e.message)}
 
@@ -4991,7 +5069,7 @@ for (const s of ['S', 'H', 'C', 'D']) {
 }
 STATIC_FILES['/cardspirit/box.webp'] = 'media/cardspirit/box.webp';
 STATIC_FILES['/cardspirit/tuck-preview.png'] = 'media/cardspirit/tuck-preview.png';
-for(const file of ['veil.html','veil.js','veil-ui.js','veil.css','veil-core.js','veil-map.js','team-ui.js','veil-hud.js','world-icons.js','community.js','bolts.js','veil-allies.js','item-icons.js'])
+for(const file of ['arcana.js','veil.html','veil.js','veil-ui.js','veil.css','veil-core.js','veil-map.js','team-ui.js','veil-hud.js','world-icons.js','community.js','bolts.js','veil-allies.js','item-icons.js'])
   STATIC_FILES['/'+file]=file;
 for(const name of require('../veil-core').monsters)STATIC_FILES['/veil/'+name+'.glb']='media/veil/'+name+'.glb';
 STATIC_FILES['/skeleton.js']='node_modules/three/examples/jsm/utils/SkeletonUtils.js';

@@ -1,4 +1,5 @@
 'use strict';
+const M = require('./mastery');
 const Companions = require('./companions');
 const Progress = require('./progression');
 const R = require('../combat'),
@@ -14,10 +15,7 @@ const ready = (p, k, t) => !(p[k] > t);
 const heal = (p, n) => {
   if (live(p)) p.hp = Math.min(p.maxHp, p.hp + round(n));
 };
-const branch = (p, id) => {
-  const s = p.vbag.skills[id];
-  return !s ? 0 : s.path ? -s.lv : s.lv;
-};
+const branch = M.path;
 // Stable positions across restarts. Zone is the loot tier; habitat controls the model mix.
 function population() {
   const spots = [];
@@ -121,13 +119,42 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
     return m;
   }
   for (const a of population()) spawn(a.tier, a.x, a.z, a.rank, false, a.k, a.edge);
-  function fx(p, tag, target, n = 0, size = 1) {
+  const lords = mobs.filter((m) => m.rank === 2);
+  let nextMutation = Date.now() + 900000;
+  function mutate(t) {
+    if (t < nextMutation) return;
+    const pool = lords.filter((m) => m.hp && !m.engaged && !m.mutant);
+    if (!pool.length || lords.some((m) => m.mutant && m.hp)) {
+      nextMutation = t + 60000;
+      return;
+    }
+    const m = pool[r(pool.length)];
+    m.mutant = true;
+    m.normal = [m.max, m.atk, m.name];
+    m.max = m.hp = round(m.max * 1.5);
+    m.atk = round(m.atk * 1.2);
+    m.name = '变异 · ' + m.name;
+    m.trait = ['狂暴', '雷击', '召唤'][r(3)];
+    nextMutation = t + 900000;
+    for (const q of party())
+      note(
+        q,
+        [...C.zones.slice(1), ...C.frontiers][M.huntIndex(m)].name + ' · ' + m.name + ' 出现！点地图追踪'
+      );
+  }
+  function fx(p, tag, target, n = 0, size = 1, from = p, hop = 0) {
     for (const q of party())
       if (D(q, target) < 55)
         send(q.ws, {
           type: 'veilFx',
           from: p.identityId || p.id,
           tag,
+          hop,
+          angle: p.rot,
+          path: tag === 'dove' || tag === 'fan' ? branch(p, tag) : 0,
+          sx: from.x,
+          sz: from.z,
+          star: tag === 'basic' && branch(p, 'basic') === 3,
           fx: tag === 'basic' ? R.effectFor(p.classId, p.wandId) : undefined,
           id: target.identityId || target.id,
           x: target.x,
@@ -157,19 +184,35 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         p.hp = p.maxHp;
       }
       if (rank || r(3) === 0) b.gem++;
-      if (rank === 1 && r(8) === 0) p.glory.stamps++;
+      const lucky = M.relic(p, 'luck');
+      if (rank === 1) {
+        if (!r(4)) p.glory.stamps++;
+        if (!r(20)) b.rune++;
+      }
+      if (!rank && !r(100)) p.glory.stamps++;
       if (rank === 2) {
-        p.glory.stamps += 2 + r(4);
-        b.rune++;
+        p.glory.stamps += (m.edge ? 5 : 3) + r(3);
+        b.rune += 1 + (m.edge ? r(2) : 0);
       }
       if (rank === 3 && b.worldDay !== b.day) {
         b.worldDay = b.day;
-        p.glory.stamps += 5 + r(6);
-        b.rune += 3;
+        p.glory.stamps += 10 + r(6);
+        b.rune += 3 + r(3);
       }
-      if (rank >= 2 || r(100) < (rank ? 42 : 8)) {
-        let q = rank === 3 ? 3 + r(2) : rank === 2 ? 2 + r(2) : rank ? 1 + r(2) : r(2);
+      if (rank >= 2) {
+        M.ticket(b, m);
+        // Extra roll never replaces a normal drop. No pity counter shared between players.
+        const odds = rank === 3 ? 80 : m.mutant ? 60 : m.edge ? 20 : 12;
+        if (r(1000) < odds + (lucky ? 3 : 0))
+          equipment.push({ owner: p.identityId, item: M.treasure(M.huntIndex(m), makeItem) });
+      }
+      if (rank >= 2 || r(100) < (rank ? 42 : 8) + (lucky ? 3 : 0)) {
+        const q = rank + (r(100) < (lucky ? 55 : 50) ? 1 : 0);
         equipment.push({ owner: p.identityId, item: makeItem(slots[r(slots.length)], q) });
+      }
+      if (!loot.boost && M.relic(p, 'greed')) {
+        loot.gold += Math.floor(loot.gold / 100) * 10 + (r(100) < loot.gold % 100 ? 10 : 0);
+        loot.boost = true;
       }
       store(p);
       view(p);
@@ -210,15 +253,29 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
     p.vrecall = 0;
     p.lastCombatAt = t;
     p.focus = m;
-    if (p.fore > 0 && tag !== '反弹') {
-      p.fore--;
+    if (tag !== '反弹' && M.dodge(p, t)) {
       fx(p, '闪避', p);
       if (branch(p, 'foretell') < 0 && m.hp > 0) hit(p, m, raw * -branch(p, 'foretell') * 0.3, '反弹', t);
       return;
     }
-    const dmg = Math.max(
-      1,
-      R.mitigate(raw * (m.ribbon > t ? 0.7 : 1), p.vstats.def) - (p.vShieldUntil > t ? p.vshield : 0)
+    const dmg = M.absorb(
+      p,
+      Math.max(
+        1,
+        R.mitigate(raw * (m.weaken > t ? 0.8 : 1), p.vstats.def) - (p.vShieldUntil > t ? p.vshield : 0)
+      ),
+      t,
+      (lv) => {
+        fx(p, '破盾', p);
+        if (lv)
+          for (const u of nearby(p, 4)) {
+            const d = D(u, p) || 1,
+              x = u.x + (3 * (u.x - p.x)) / d,
+              z = u.z + (3 * (u.z - p.z)) / d;
+            if (!u.rank && C.free(x, z) && !C.safe({ x, z })) Object.assign(u, { x, z });
+            hit(p, u, p.vstats.atk * (0.4 + 0.4 * lv), '破盾', t);
+          }
+      }
     );
     p.vshield = 0;
     p.hp = Math.max(0, p.hp - dmg);
@@ -227,6 +284,13 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
     fx(m, tag, p, dmg);
     if (m.trait === '冰霜') p.ice = t + 1800;
     if (m.trait === '吸血' && m.hp > 0) m.hp = Math.min(m.max, m.hp + dmg);
+    if (!p.hp && M.relic(p, 'rebirth') && !(p.vbag.rebirth > t)) {
+      p.vbag.rebirth = t + 600000;
+      p.hp = round(p.maxHp * 0.35);
+      store(p);
+      fx(p, '复生', p);
+      return;
+    }
     if (!p.hp) {
       detach(p);
       p.vDown = t + 5000;
@@ -249,7 +313,7 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       a.hp = a.max = 240;
     }
   }
-  function hit(p, m, raw, tag, t) {
+  function hit(p, m, raw, tag, t, from = p, hop = 0) {
     if (!live(p) || !here(p) || !m || m.hp <= 0 || C.safe(p)) return;
     if (m.identityId) {
       if (!enemy(p, m, t)) return;
@@ -265,13 +329,20 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       1,
       round(raw * (m.mark > t ? 1.18 : 1) * (m.weak > t ? 1.2 : 1) * (m.trait === '坚硬' ? 0.76 : 1))
     );
-    m.hp = Math.max(0, m.hp - dmg);
-    fx(p, tag, m, dmg);
+    const dealt = Math.min(m.hp, dmg);
+    m.hp -= dealt;
+    if (tag === 'basic')
+      heal(p, dealt * ((p.classId === 'card' ? 0.03 : 0) + (M.relic(p, 'blood') ? 0.05 : 0)));
+    fx(p, tag, m, dmg, 1, from, hop);
     if (!m.hp) {
       for (const q of players.values()) if (q.focus === m) q.focus = null;
       m.respawn = t + [22000, 50000, 180000, period][m.rank];
       m.cast = 0;
       reward(m, p);
+      if (!m.add && tag !== '谢幕' && p.classId === 'stage' && !r(5)) {
+        fx(p, '谢幕', m);
+        for (const v of nearby(m, 3)) hit(p, v, p.vstats.atk * 0.8, '谢幕', t);
+      }
       if (m.trait === '分裂') summon(m, t);
       if (m.trait === '自爆') fields.push({ x: m.x, z: m.z, size: 5, m, next: t + 1300, left: 1 });
     }
@@ -288,6 +359,9 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       if (fields[i].p === p || fields[i].u === p) fields.splice(i, 1);
     Object.assign(p, {
       spirit: 0,
+      guard: 0,
+      guardUntil: 0,
+      regen: 0,
       spiritHold: null,
       vFetch: null,
       focus: null,
@@ -365,36 +439,46 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
           ? list.find((u) => !u.identityId)
           : list.find((u) => (u.identityId || u.id) === msg.target);
     p.skillCdMs ||= {};
+    if (id === 'doubleFlip') return note(p, '双翻为常驻被动');
     if (basic ? p.attackUntil > t : p.gcdUntil > t || p.skillCdMs[id] > t) return;
-    if (basic || ['fan', 'pull', 'dove', 'bonfire', 'snowfall', 'ribbon', 'hypnosis'].includes(id)) {
+    if (basic || ['fan', 'pull', 'dove', 'bonfire', 'snowfall', 'hypnosis'].includes(id)) {
       if (C.safe(p)) return note(p, '小镇安全区');
-      if (!m || (id === 'fan' && D(m, p) > 6)) return note(p, '范围内没有敌人');
-      if (m.identityId) {
-        p.shieldUntil = 0;
-        m.lastCombatAt = p.lastCombatAt = t;
-        m.vrecall = p.vrecall = 0;
+      const freeCast = id === 'fan' || (id === 'dove' && a < 0);
+      if (freeCast) {
+        if (Number.isFinite(msg.angle)) p.rot = msg.angle;
+      } else {
+        if (!m || (id === 'dove' && D(m, p) > 20)) return note(p, '范围内没有敌人');
+        if (m.identityId) {
+          p.shieldUntil = 0;
+          m.lastCombatAt = p.lastCombatAt = t;
+          m.vrecall = p.vrecall = 0;
+        }
+        p.rot = Math.atan2(m.x - p.x, m.z - p.z);
       }
-      p.rot = Math.atan2(m.x - p.x, m.z - p.z);
     }
     if (basic) {
-      p.attackUntil = t + round(R.attackMs(R.classes[p.classId]) / (p.haste > t ? 1.35 : 1));
-      const forced = p.forced && p.forceEnd > t,
+      const forced = M.consume(p, t),
         flip = branch(p, 'doubleFlip');
-      const twice = p.classId === 'card' && r(100) < (p.flip > t ? 50 + Math.max(0, flip) * 10 : 20);
-      const mult = forced
-        ? p.forcePower
-        : twice
-          ? 2
+      const twice = !forced && p.classId === 'card' && r(100) < 30 + Math.max(0, flip) * 5;
+      if (twice && flip < 0) p.haste = t + 2400;
+      p.attackUntil =
+        t + round(R.attackMs(R.classes[p.classId]) / (p.haste > t && flip < 0 ? 1.05 - 0.1 * flip : 1));
+      const mult =
+        forced ||
+        (twice
+          ? M.proc(p, 'joker')
+            ? 3
+            : 2
           : r(1000) < 10 * (R.critChanceFor(p.level) + s.crit)
             ? R.crit
-            : 1;
-      if (forced) p.forced--;
-      else if (twice && flip < 0) p.haste = t + 900 - flip * 500;
-      hit(p, m, s.atk * mult, 'basic', t);
+            : 1);
+      hit(p, m, s.atk * mult * (1 + 0.05 * branch(p, 'basic')), 'basic', t);
+      if (forced || twice) fx(p, forced ? '强选' : '双翻', m);
       if (p.classId === 'mentalist') m.mark = t + 3000;
       return;
     }
-    const damage = s.atk * (1 + s.skill / 100),
+    const damage =
+        s.atk * (1 + s.skill / 100) * (p.guard && p.guardUntil > t && M.relic(p, 'mirror') ? 1.2 : 1),
       around = (q, d) => targets(p, q, d, t),
       strike = (u, f) => hit(p, u, f * damage, id, t);
     const cc = (u, k, ms) => {
@@ -412,23 +496,32 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
     };
     switch (id) {
       case 'fan':
-        for (const u of around(p, 6))
-          if (a > 0 || Math.cos(Math.atan2(u.x - p.x, u.z - p.z) - p.rot) >= 0) {
-            strike(u, 1.9 + (a > 0 ? lv * 0.14 : 0));
-            if (a < 0)
-              fields.push({
-                p,
-                u,
-                mode: squad?.mode(p),
-                next: t + 900,
-                left: 3,
-                raw: damage * (0.14 + 0.1 * lv),
-                tag: '流血',
-              });
-          }
+        for (let i = M.proc(p, 'echo') ? 2 : 1; i; i--)
+          for (const u of around(p, 10))
+            if (a > 0 || Math.cos(Math.atan2(u.x - p.x, u.z - p.z) - p.rot) >= 0) {
+              strike(u, 1.9 + (a > 0 ? lv * 0.14 : 0));
+              if (a < 0)
+                fields.push({
+                  p,
+                  u,
+                  mode: squad?.mode(p),
+                  next: t + 900,
+                  left: 3,
+                  raw: damage * (0.14 + 0.1 * lv),
+                  tag: '流血',
+                });
+            }
         break;
       case 'pull':
-        if (m.rank >= 2) return note(p, '首领免疫拉牌');
+        if (m.rank >= 2) {
+          const x = m.x - 2 * Math.sin(p.rot),
+            z = m.z - 2 * Math.cos(p.rot);
+          if (!C.free(x, z) || C.safe({ x, z })) return note(p, '落点不可用');
+          Object.assign(p, { x, z, y: C.height(x, z), vMoved: t, vCredit: 0 });
+          send(p.ws, { type: 'veilPos', x, z });
+          strike(m, 0.6);
+          break;
+        }
         for (const [j, u] of [m, ...list.filter((u) => u !== m && (u.rank || 0) < 2)]
           .slice(0, a > 0 ? 2 + lv : 1)
           .entries()) {
@@ -450,22 +543,18 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         }
         break;
       case 'forced':
-        p.forced = a < 0 ? lv : 1;
-        p.forcePower = a < 0 ? 2.6 - lv * 0.2 : 3 + lv / 3;
-        p.forceEnd = t + 8000;
+        M.force(p, t);
         break;
-      case 'doubleFlip':
-        p.flip = t + 4000;
+      case 'dove': {
+        let first,
+          hop = 0;
+        M.bird(p, m, a, p.rot, around, (u, f, from) => {
+          first ??= u;
+          hit(p, u, f * damage, id, t, from, hop++);
+        });
+        if (first && M.proc(p, 'flock')) for (let j = 0; j < 2; j++) strike(first, 0.45);
         break;
-      case 'dove':
-        if (a > 0)
-          for (const u of [m, ...around(m, 7).filter((u) => u !== m)].slice(0, lv + 1))
-            strike(u, u === m ? 2.1 : 1.35);
-        else {
-          strike(m, 2.1 + 0.5 * lv);
-          if (a < 0) cc(m, 'stun', lv * 500);
-        }
-        break;
+      }
       case 'bonfire':
         fields.push({
           p,
@@ -473,46 +562,75 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
           x: m.x,
           z: m.z,
           next: t,
-          left: 4 + Math.max(a, 0),
+          left: 4 + Math.max(a, 0) + (M.relic(p, 'phoenix') ? 2 : 0),
           size: 2.8 + Math.max(0, a) * 0.7,
           raw: 0.65 * damage,
           boom: a < 0 ? lv * 0.6 * damage : 0,
           tag: '吞火',
         });
         break;
-      case 'snowfall':
+      case 'snowfall': {
+        const repeat = M.proc(p, 'ice');
         for (const u of around(m, 4 + Math.max(0, a))) {
           strike(u, 2.1);
+          if (repeat) strike(u, 1.05);
           u.slow = t + 2000 + Math.max(0, a) * 1000;
           if (a < 0) cc(u, 'stun', lv * 700);
         }
         break;
+      }
       case 'ribbon':
-        for (const u of a < 0 ? around(m, 3 + lv) : [m]) {
-          u.ribbon = t + 4000;
-          if (a < 0) cc(u, 'root', 1000 + lv * 900);
-          if (a > 0) u.weak = t + 2000 + lv * 1000;
-        }
+        M.shield(p, t);
         break;
       case 'foretell':
         if (p.fore) return note(p, '预言仍在生效');
         p.fore = a > 0 ? 2 : 1;
         break;
       case 'hypnosis':
-        for (const u of a > 0 ? around(m, 2 + lv) : [m]) {
-          cc(u, 'sleep', 5000 + (a < 0 ? lv * 1000 : 0));
-          u.deep = a < 0;
+        for (const u of [m, ...around(m, 5).filter((u) => u !== m && !u.identityId)].slice(
+          0,
+          a > 0 ? [1, 2, 3, 5][lv] : 1
+        )) {
+          if (u.identityId) {
+            cc(u, 'sleep', 2000);
+            continue;
+          }
+          if (u.resist > t) continue;
+          if (u.rank >= 2) {
+            u.weaken = t + 5000;
+            u.resist = t + 7000;
+          } else {
+            u.confused = t + (5000 - 1000 * Math.min(0, a)) * (u.rank ? 0.5 : 1);
+            u.resist = u.confused + 1500;
+            u.controller = p;
+            u.fury = 1 - 0.2 * Math.min(0, a);
+            u.cast = 0;
+            if (M.relic(p, 'dream')) u.slow = u.confused + 3000;
+          }
+          u.credit.set(p, t);
+          p.lastCombatAt = t;
         }
         break;
-      case 'suggestion':
+      case 'suggestion': {
+        let healed = 0;
         for (const q of a > 0 ? party() : [p]) {
-          if (q !== p && squad?.canAttack(p, q)) continue;
+          if (q !== p && (!squad?.same?.(p.identityId, q.identityId) || squad.canAttack(p, q))) continue;
           if (D(q, p) > 8 + lv * 2 || !live(q) || q.hp >= q.maxHp) continue;
-          heal(q, q.maxHp * (a > 0 ? 0.14 + lv * 0.02 : a < 0 ? 0.18 + (0.17 * lv) / 3 : 0.18));
-          fx(p, '治疗', q);
+          const restored = M.heal(
+            q,
+            q.maxHp * (a > 0 ? 0.14 + lv * 0.02 : a < 0 ? 0.18 + (0.17 * lv) / 3 : 0.18)
+          );
+          healed += restored;
+          fx(p, '治疗', q, -restored);
+          if (M.relic(p, 'life')) {
+            q.regen = t + 5100;
+            q.nextHeal = t + 1000;
+          }
           for (const u of mobs) if (u.hp && u.credit.get(q) > t - 12000 && D(u, p) < 32) u.credit.set(p, t);
         }
+        if (!healed) return note(p, '生命已满');
         break;
+      }
       case 'summon':
         {
           const mode = msg.mode ?? (p.spirit ? 'follow' : 'attack');
@@ -528,12 +646,11 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         break;
     }
     p.gcdUntil = t + 300;
-    p.skillCdMs[id] =
-      t + round(skill.cd * (1 - s.cd / 100) * (id === 'foretell' && a > 0 ? 1 - 0.05 * lv : 1));
+    p.skillCdMs[id] = t + M.cooldown(p, id, skill.cd);
     fx(
       p,
       id,
-      ['bonfire', 'snowfall', 'dove', 'hypnosis', 'ribbon'].includes(id) ? m : p,
+      ['bonfire', 'snowfall', 'hypnosis'].includes(id) || (id === 'dove' && a >= 0) ? m : p,
       0,
       lv === 3 ? 2 : 1
     );
@@ -548,9 +665,15 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
     const a = branch(p, 'summon');
     if (p.spirit === 1 && ready(p, 'vSpirit', t)) {
       p.vSpirit = t + 1600;
-      const raw = p.vstats.atk * 0.42;
-      hit(p, target, raw, a > 0 ? '火灵' : a < 0 ? '水灵' : '灵体', t);
-      if (a > 0)
+      const pair = M.relic(p, 'twins'),
+        raw = p.vstats.atk * 0.42 * (pair ? 0.7 : 1);
+      if (pair) {
+        hit(p, target, raw, a >= 0 ? '水灵' : '火灵', t);
+        target.slow = t + 1300;
+        heal(p, round((2 + 2 * (Math.abs(a) || 1)) * 0.7));
+      }
+      hit(p, target, raw, a > 0 || (pair && !a) ? '火灵' : a < 0 ? '水灵' : '灵体', t);
+      if (a > 0 || pair)
         fields.push({
           p,
           x: target.x,
@@ -559,10 +682,10 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
           size: 3,
           next: t + 450,
           left: 2,
-          raw: raw * a * 0.18,
+          raw: raw * (Math.abs(a) || 1) * 0.18,
           tag: '火灵',
         });
-      if (a < 0) {
+      if (a < 0 && !pair) {
         target.slow = t + 1300;
         heal(p, 2 - a * 2);
       }
@@ -607,6 +730,7 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       nextBoss += period * Math.ceil((t - nextBoss + 1) / period);
     }
     if (!ps.length) return;
+    mutate(t);
     for (const p of ps) {
       if (p.vDown && p.vDown <= t) {
         p.vDown = 0;
@@ -622,6 +746,11 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         p.moving = false;
         store(p);
         send(p.ws, { type: 'veilPos', x: 0, z: 4 });
+      }
+      M.aura(p, ps, squad, t);
+      if (p.regen > t && p.nextHeal <= t) {
+        heal(p, p.maxHp * 0.02);
+        p.nextHeal += 1000;
       }
       companions(p, t);
     }
@@ -652,6 +781,10 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       if (!m.hp) {
         if (m.respawn < t) {
           m.engaged = 0;
+          if (m.mutant) {
+            [m.max, m.atk, m.name] = m.normal;
+            m.mutant = false;
+          }
           m.hp = m.max;
           m.x = m.ox;
           m.z = m.oz;
@@ -659,6 +792,37 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         }
         continue;
       }
+      if (m.confused > t) {
+        const owner = m.controller;
+        if (
+          m.next <= t &&
+          owner &&
+          players.get(owner.identityId) === owner &&
+          here(owner) &&
+          live(owner) &&
+          D(owner, m) < 32
+        ) {
+          const victim = nearby(m, 16).find((q) => q !== m && D(q, owner) < 32);
+          if (victim && D(m, victim) > 8 && !(m.root > t)) {
+            const f = 0.5 / D(m, victim),
+              x = m.x + (victim.x - m.x) * f,
+              z = m.z + (victim.z - m.z) * f;
+            if (C.free(x, z) && !C.safe({ x, z })) {
+              Object.assign(m, { x, z });
+              continue;
+            }
+          }
+          if (victim && D(m, victim) <= 8) hit(owner, victim, m.atk * m.fury, '混乱', t, m);
+          else {
+            const x = m.x + Math.sin(t) * 0.9,
+              z = m.z + Math.cos(t) * 0.9;
+            if (C.free(x, z) && !C.safe({ x, z })) Object.assign(m, { x, z });
+          }
+          m.next = t + 950;
+        }
+        continue;
+      }
+      m.controller = null;
       if (m.stun > t || m.sleep > t) continue;
       // No AI work or temporary arrays for distant idle spawns.
       if (!m.engaged && !active.some((q) => Math.abs(q.x - m.x) < 35 && Math.abs(q.z - m.z) < 35)) continue;
@@ -669,6 +833,7 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       if (!p) {
         m.cast = 0;
         if (m.engaged && t - m.engaged > 7000) {
+          if (m.rank === 3) m.max = 30000;
           Object.assign(m, { x: m.ox, z: m.oz, hp: m.max, engaged: 0, cast: 0 });
           m.credit.clear();
         }
@@ -676,7 +841,7 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
       }
       m.engaged = t;
       if (m.rank === 3) {
-        const n = 30000 + 14000 * (close.length - 1);
+        const n = 30000 + 14000 * (Math.max(1, close.filter((q) => m.credit.get(q) > t - 45000).length) - 1);
         if (n > m.max) {
           m.hp += n - m.max;
           m.max = n;
@@ -718,17 +883,23 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
           m.rank,
           m.zone,
           m.trait,
-          m.sleep > t
-            ? 'ZZ'
-            : m.stun > t
-              ? '晕'
-              : m.root > t
-                ? '禁锢'
-                : m.slow > t
-                  ? '缓'
-                  : m.weak > t
-                    ? '破甲'
-                    : '',
+          m.confused > t
+            ? '混乱？'
+            : m.weaken > t
+              ? '弱攻'
+              : m.mark > t
+                ? '◉ 易伤'
+                : m.sleep > t
+                  ? 'ZZ'
+                  : m.stun > t
+                    ? '晕'
+                    : m.root > t
+                      ? '禁锢'
+                      : m.slow > t
+                        ? '缓'
+                        : m.weak > t
+                          ? '破甲'
+                          : '',
           m.cast > t ? [m.tx, m.tz, m.rad] : null,
           m.edge,
         ]);
@@ -744,6 +915,17 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
         disabled: p.sleep > t ? 'ZZ' : p.stun > t ? '晕' : '',
         rooted: p.root > t,
         nextBoss,
+        guard: p.guardUntil > t ? p.guard : 0,
+        ...(frame % 10 === 2
+          ? {
+              hunt: mobs
+                .filter((u) => u.rank >= 2)
+                .map((u) => [M.huntIndex(u), round(u.x), round(u.z), u.hp ? 0 : u.respawn, !!u.mutant]),
+              team: ps
+                .filter((q) => q !== p && squad?.same?.(p.identityId, q.identityId))
+                .map((q) => [q.identityId, q.name, round(q.x), round(q.z), !live(q)]),
+            }
+          : {}),
         boss: mobs.some((m) => m.rank === 3 && m.hp > 0),
         allies: ps
           .filter((q) => D(p, q) <= 50)
@@ -753,6 +935,9 @@ function create({ squad, players, pack, store, view, send, note, here, recalc, s
             branch(q, 'summon'),
             live(q) ? q.pets?.active || '' : '',
             q.spirit === 3 ? q.spiritHold : null,
+            q.guardUntil > t ? q.guard : 0,
+            !!M.relic(q, 'twins'),
+            !!M.relic(q, 'dash'),
           ]),
         cd: [p.attackUntil, ...R.skills[p.classId].map((u) => p.skillCdMs?.[u.id] || 0)],
         fore: p.fore || 0,

@@ -2,6 +2,7 @@
 const { randomUUID: uuid, randomInt: roll } = require('node:crypto');
 const R = require('../combat'),
   C = require('../veil-core');
+const M = require('./mastery');
 const { forge } = require('./glory');
 const { PROTECT } = require('./squad');
 const { range } = R,
@@ -87,11 +88,21 @@ function create({
       };
     let b = p.vbag;
     b.enhance ??= {};
+    b.skills ??= {};
+    b.manual ??= {};
+    b.chests ??= {};
+    // Credit verified pre-migration ranks once, only against subsequent tuition.
+    if (!b.academyVersion) {
+      const ranks = Object.values(b.skills).map((s) => s.lv);
+      b.tuition = ranks.reduce((n, v) => n + ([0, 4000, 16000, 38000][v] || 0), 0);
+      b.academyVersion = 1;
+    }
     if (b.day !== day()) {
       b.day = day();
       b.done = [0, 0, 0];
       b.goals = [12 + roll(9), 2 + roll(3), 1];
       b.claimed = [];
+      b.chests = {};
     }
     return b;
   }
@@ -114,7 +125,7 @@ function create({
         if (slot !== 'wand' && equipped(p, slot)) s[stat] += level(p, slot) * step;
       }
     }
-    s.speed = Math.min(s.speed, 15);
+    s.speed = Math.min(s.speed, 15) + (M.relic(p, 'dash') ? 5 : 0);
     s.cd = Math.min(s.cd, 25);
     s.crit = Math.min(s.crit, 15);
     const extra = here(p) ? Math.max(0, R.clampLevel(p.level) - R.ISLAND_CAP) : 0;
@@ -381,6 +392,10 @@ function create({
       transfer(d, g.o, 1);
       commit(p, d, () => check(db.prepare('DELETE FROM veil_ground WHERE id=?').run(g.id).changes === 1));
       ground.delete(g.id);
+      if (g.wild === 'gear' && g.o.items[0]?.relic)
+        for (const q of players.values())
+          send(q.ws, { type: 'veilNote', text: p.name + ' 获得了暗金【' + g.o.items[0].name + '】' });
+
       if (g.wild) send(p.ws, { type: 'veilPicked', kind: g.wild, id: g.id, label: g.label });
       for (const q of players.values()) if (q !== p && q.room === g.room && range(q, g) < 32) around(q);
     }
@@ -507,6 +522,11 @@ function create({
     Object.assign(p, d, {
       combatEpoch: (p.combatEpoch || 0) + 1,
       forcedBoost: false,
+      fore: 0,
+      forced: 0,
+      guard: 0,
+      guardUntil: 0,
+      foretold: false,
       foretold: false,
       flipUntil: 0,
       petFlight: null,
@@ -563,6 +583,46 @@ function create({
       }
       const d = draft(p),
         b = d.vbag;
+      if (op === 'manual') {
+        check(
+          m.id === (p.classId === 'card' ? 'forced' : p.classId === 'mentalist' ? 'foretell' : null) &&
+            typeof m.id === 'string' &&
+            typeof m.manual === 'boolean'
+        );
+        b.manual[m.id] = m.manual;
+        commit(p, d);
+        view(p);
+        return note(p, m.manual ? '已切换为手动' : '已开启自动');
+      }
+      if (op === 'chest') {
+        check(here(p) && Number.isInteger(m.k) && b.chests[m.k]?.id === m.id, '请重新选择今日的宝箱');
+        const award = M.chest(d, m.k, m.pick, makeItem);
+        commit(p, d);
+        update(p);
+        return note(p, '宝箱获得 ' + award);
+      }
+      if (op === 'upgrade') {
+        check(p.level >= 10 && (b.arrived || here(p)), '10 级到达幻术大陆后解锁');
+        check(calm(p), '需要脱战 5 秒');
+        check(
+          (m.id === 'basic' && m.path === 0) ||
+            (R.skills[p.classId].some((s) => s.id === m.id) && [0, 1].includes(m.path))
+        );
+        const old = b.skills[m.id],
+          swap = old && old.path !== m.path;
+        check((old?.lv || 0) === m.lv && (old?.path ?? -1) === m.old, '技能已变化');
+        check(swap || m.lv < 3, '已经满级');
+        const [g, s, runes] = C.prices[swap ? 3 : m.lv],
+          credit = swap ? 0 : Math.min(g, b.tuition || 0);
+        check(b.rune >= runes, '还需集齐 ' + runes + ' 张技能残页');
+        charge(d, g - credit, s);
+        b.rune -= runes;
+        b.tuition = (b.tuition || 0) - credit;
+        b.skills[m.id] = { path: m.path, lv: swap ? m.lv : m.lv + 1 };
+        commit(p, d);
+        update(p);
+        return note(p, swap ? '重修成功，保留星级' : '技能已升至 ' + (m.lv + 1) + ' 星');
+      }
       if (op === 'enhance') {
         const slot = m.slot;
         check(typeof slot === 'string' && Object.hasOwn(C.upgrades, slot));
@@ -595,6 +655,14 @@ function create({
         if (op === 'pin') i.lock = !i.lock;
         else {
           check(calm(p), '需要脱战 5 秒');
+          if (i.relic && b.wear[i.slot] !== i.id) {
+            const job = C.relics[i.relic][2];
+            check(!job || job === p.classId, '当前职业无法佩戴，可交易给队友');
+            check(
+              b.gear.filter((a) => a.relic && a.slot !== i.slot && b.wear[a.slot] === a.id).length < 2,
+              '最多同时穿戴两件暗金'
+            );
+          }
           b.wear[i.slot] = b.wear[i.slot] === i.id ? '' : i.id;
         }
       } else {
@@ -612,20 +680,7 @@ function create({
           p.vrecall = Date.now() + 3000;
           return note(p, '正在回城 · 受击会中断');
         }
-        if (op === 'upgrade') {
-          near('skill');
-          check(R.skills[p.classId].some((s) => s.id === m.id) && [0, 1].includes(m.path));
-          const old = b.skills[m.id],
-            swap = old && old.path !== m.path;
-          check((old?.lv || 0) === m.lv && (old?.path ?? -1) === m.old, '技能已变化');
-          check(swap || m.lv < 3, '已经满级');
-          charge(d, ...C.prices[swap ? 3 : m.lv]);
-          if (!swap && m.lv === 2) {
-            check(b.rune >= 3, '还需集齐 3 张技能残页');
-            b.rune -= 3;
-          }
-          b.skills[m.id] = { path: m.path, lv: swap ? m.lv : m.lv + 1 };
-        } else if (op === 'style') {
+        if (op === 'style') {
           near('shop');
           check(['archmage', 'aurora'].includes(m.id));
           const slot = m.id === 'archmage' ? 'title' : 'ring';
@@ -654,6 +709,7 @@ function create({
           d.gold += 1000 * (n + 1);
           d.glory.stamps += n + 1;
           b.gem += n + 1;
+          if (b.claimed.length === 3) b.rune++;
         } else if (op === 'craft') {
           near('forge');
           check(slots.includes(m.slot) && [2, 3, 4].includes(m.q));
@@ -676,7 +732,7 @@ function create({
             const i = o.items[0];
             check(i.q >= 2 && o.items.length === 1, '仅稀有及以上可重铸');
             charge(d, 2000, 5);
-            i.stats = makeItem(i.slot, i.q).stats;
+            i.stats = makeItem(i.slot, Math.min(4, i.q)).stats;
           } else {
             transfer(d, o, -1);
             for (const i of o.items)
@@ -725,6 +781,7 @@ function create({
     trading: (p) => deals.has(p),
     tick,
     attach(p) {
+      pack(p);
       if (here(p)) {
         recalc(p);
         p.vMoved = Date.now();

@@ -3,11 +3,11 @@
   'use strict';
   const classes = {
     card: { id:'card', emoji:'🃏', name:'近景魔术师', hp:100, speedMul:1.10, haste:1.2, dmgMul:1, jumpV:8.2,
-      desc:'普攻 10 米，攻速 +20%，移速 +10%。普攻有 20% 概率双翻，拉近敌人后开扇，强选强化下一发普攻。' },
+      desc:'出牌 10 米，攻速 +20%，移速 +10%，普攻吸血 3%。普攻有 30% 概率双翻，拉近敌人后开扇，强选强化下一发普攻。' },
     stage: { id:'stage', emoji:'🎩', name:'舞台魔术师', hp:140, speedMul:.95, haste:1, dmgMul:1.1, jumpV:10.6,
-      desc:'射牌普攻 15 米，伤害 +10%。出鸽打单体，吞火持续灼烧，雪花纸群攻，彩带削弱目标。' },
+      desc:'飞牌 15 米，基础伤害 +10%。出鸽弹射，吞火灼烧，雪花纸群攻，彩带护身，击杀有机会触发烟花。' },
     mentalist: { id:'mentalist', emoji:'🔮', name:'心灵魔术师', hp:100, speedMul:1, haste:1, dmgMul:1, jumpV:8.2,
-      desc:'读心普攻 15 米，标记易伤。预言必闪下一击，催眠控制 5 秒，暗示恢复生命，通灵召唤灵体。' },
+      desc:'读心普攻 15 米，标记易伤。预言必闪下一击，催眠扰乱怪物 5 秒，暗示恢复生命，通灵召唤灵体。' },
   };
   // 固定普攻。cards 是与旧客户端兼容的协议 ID，外观独立于攻击属性。
   const basic = Object.freeze({id:'cards',dmg:10,ms:650,speed:30,range:15});
@@ -48,20 +48,20 @@
   const effectFor=(job,wand)=>gearById[wand]?.fx || (job==='mentalist'?'mind':'card');
   const skills = {
     card: [
-      {id:'fan',name:'开扇',cd:4500,tip:'正面半圆，距离 6 米，190% 技能伤害'},
-      {id:'pull',name:'拉牌',cd:7500,tip:'把目标拉到面前 2 米，首领免疫'},
-      {id:'forced',name:'强选',cd:12000,tip:'8 秒内下一发普攻三倍，不叠加暴击或双翻'},
-      {id:'doubleFlip',name:'双翻',cd:14000,tip:'常驻双倍概率 20%，主动开启后 4 秒内提高至 50%'},
+      {id:'fan',name:'开扇',cd:4500,tip:'自由施放，正面半圆 10 米，190% 技能伤害'},
+      {id:'pull',name:'拉牌',cd:7500,tip:'拉到面前 2 米，遇领主改为向前突进'},
+      {id:'forced',name:'强选',cd:12000,tip:'自动蓄力，下一发普攻三倍，不叠加暴击或双翻'},
+      {id:'doubleFlip',name:'双翻',cd:0,tip:'被动 · 普攻 30% 概率双倍'},
     ],
     stage: [
-      {id:'dove',name:'出鸽',cd:5600,tip:'单体 210% 技能伤害'},
+      {id:'dove',name:'出鸽',cd:2000,tip:'20 米首击 120%，再弹射 3 次，每跳 75%，同目标不重复'},
       {id:'bonfire',name:'吞火',cd:10000,tip:'半径 2.8 米，立即灼烧，每秒 65%，共 4 次'},
       {id:'snowfall',name:'雪花纸',cd:14000,tip:'半径 4 米，210% 群体伤害并减速 2 秒'},
-      {id:'ribbon',name:'彩带',cd:12000,tip:'缠住目标 4 秒，使其常规伤害降低 30%'},
+      {id:'ribbon',name:'彩带',cd:20000,tip:'光盾吸收 35% 最大生命值的伤害，持续 8 秒'},
     ],
     mentalist: [
       {id:'foretell',name:'预言',cd:14000,tip:'必定闪避下一次伤害攻击，触发前持续有效，不叠加'},
-      {id:'hypnosis',name:'催眠',cd:8500,tip:'怪物必定入睡，玩家 70% 入睡。持续 5 秒，受伤苏醒'},
+      {id:'hypnosis',name:'催眠',cd:10000,tip:'小怪混乱 5 秒，精英减半，首领减攻 20%，玩家短暂入睡'},
       {id:'suggestion',name:'暗示',cd:16000,tip:'自我暗示，恢复 18% 最大生命'},
       {id:'summon',name:'通灵',cd:600,tip:'召唤灵体助战，再次点击切换跟随、停止或攻击'},
     ],
@@ -207,9 +207,9 @@
   const creditRange=skillRange+4;
   const rules={petCare,companion,petRanks,petSteps,friendship,deathLoss,wallFraction,pushWalls,power,mitigate,creditRange,inSafeZone,sightBlocked,SIGHT_BLOCKERS,damageScale,classes,basic,skillRange,gear,gearById,effects,effectFor,skills,attackMs,basicRange,range,score,skillLock:300,
     ISLAND_CAP,POTION_MS,MAX_LEVEL,XP_FOR_LEVEL,clampLevel,levelHpMul,levelAttackMul,critChanceFor,armorFor,armorDR,levelGap,hitChance,levelDamageMul,incomingDamageMul,quality,ITEM_QUALITY,
-    basicName:id=>({stage:'射牌',mentalist:'读心'})[id]||'普攻',
-    factors:{fan:1.9,dove:2.1,bonfire:.65,snowfall:2.1,spirit:.9},
-    mark:1.12,crit:1.5,critChance:10,flipChance:20,boostFlip:50,sleepMs:5000};
+    basicName:id=>({card:'出牌',stage:'飞牌',mentalist:'读心'})[id]||'普攻',
+    factors:{fan:1.9,dove:1.2,bonfire:.65,snowfall:2.1,spirit:.9},
+    mark:1.18,crit:1.5,critChance:10,flipChance:30,boostFlip:50,sleepMs:5000};
   if(typeof module==='object' && module.exports) module.exports=rules;
   else globalThis.MagicCombat=rules;
 })();

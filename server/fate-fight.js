@@ -187,9 +187,9 @@ class Run{
   hurt(n,raw){
     const p=this.p,at=this.at,b=this.b;
     if(p.hp<=0||at<this.inv)return 0;
-    if(p.foretold){p.foretold=false;this.io.evade(this,n);return 0}
+    if(this.io.predict?.(p,n,at)||p.foretold){p.foretold=false;this.io.evade(this,n);return 0}
     if(b.dodge&&this.roll()<.12*b.dodge){this.io.evade(this,n);return 0}
-    const reduced=Rules.mitigate(raw*(p.classId==='card'?.8:1)*this.taken*(this.curse?1.2:1)*(at<n.ribbonUntil?.7:1)*Rules.incomingDamageMul(n.level,p.level),this.io.armor(p));
+    const reduced=Rules.mitigate(raw*(p.classId==='card'?.8:1)*this.taken*(this.curse?1.2:1)*(at<n.weaken?.8:1)*Rules.incomingDamageMul(n.level,p.level),this.io.armor(p));
     const absorbed=Math.min(reduced,this.barrier);this.barrier-=absorbed;
     const dmg=this.io.absorb(p,reduced-absorbed,at);
     if(!dmg)return 0;
@@ -240,7 +240,7 @@ class Run{
   enemy(n){
     const p=this.p,at=this.at,has=t=>n.tags.includes(t);
     n.status.tick(.25);
-    if(!n.hp||at<n.sleepUntil||at<n.freeze)return;
+    if(!n.hp||at<n.sleepUntil||at<n.freeze||this.io.turnMonster?.(n,at))return;
     if(at>=n.procs){
       n.procs=at+7500;
       if(has('治愈'))for(const q of this.alive())if(q!==n)q.hp=Math.min(q.maxHp,q.hp+Math.ceil(q.maxHp*.035));

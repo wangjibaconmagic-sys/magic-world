@@ -126,6 +126,10 @@ export function createSquad({ send, notice, interrupt = () => {} }) {
             (q.room?.startsWith('encore-') ? '秘境中' : '其他区域')),
         r
       );
+      if(q.id!==me&&q.room===state.room&&['world','veil'].includes(state.room)){
+        const follow=el('button','追踪',r);
+        follow.onclick=()=>{box.close();window.dispatchEvent(new CustomEvent('trackMate',{detail:q}))};
+      }
       if (leader === me && q.id !== me) action(r, '移出', 'kick', { to: q.id });
     }
     const ops = row();
@@ -187,6 +191,7 @@ export function createSquad({ send, notice, interrupt = () => {} }) {
     },
     canPick: (g, t) =>
       !g.owner || g.unlock <= t || state.me === g.owner || state.members?.some((q) => q.id === g.owner),
+    leader: () => state.leader,
     member: (id) => state.members?.some((q) => q.id === id),
     reset() {
       clearTimeout(timer);

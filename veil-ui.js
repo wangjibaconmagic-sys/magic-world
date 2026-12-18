@@ -1,4 +1,4 @@
-import { itemArt } from './item-icons.js?v=31';
+import { itemArt } from './item-icons.js?v=37';
 import * as T from 'three';
 import { performer, dress } from './wardrobe.js?v=12-quality';
 import { styleActor, dropStyle } from './regalia.js?v=22';
@@ -8,7 +8,8 @@ const C = globalThis.Veil,
 const names = {
   bag: '背包',
   gear: '装备',
-  skill: '魔法学院',
+  skill: '技能',
+  chest: '领主宝箱',
   forge: '铁匠铺',
   sell: '交易所',
   shop: '神秘商店',
@@ -21,6 +22,13 @@ const names = {
 };
 const fmt = (i) =>
   i.name +
+  (i.relic
+    ? ' · ' +
+      C.relics[i.relic][3] +
+      (i.chance ? '（' + i.chance + '%）' : '') +
+      ' · ' +
+      (R.classes[C.relics[i.relic][2]]?.name || '全职业')
+    : '') +
   ' · ' +
   Object.entries(i.stats)
     .map(([k, n]) => C.stats[k].replace('%', '') + ' +' + n + (C.stats[k].includes('%') ? '%' : ''))
@@ -30,6 +38,65 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
   dlg.className = 'vpanel';
   document.body.append(dlg);
   const issue = (op, data = {}) => send({ type: 'veil', op, ...data });
+  let skillFocus = 'basic',
+    radar = { team: [], hunt: [] },
+    mapChoice;
+  const ready = world ? null : document.createElement('button');
+  if (ready) {
+    ready.id = 'mwReady';
+    ready.hidden = true;
+    ready.onclick = () => open('chest');
+    document.body.append(ready);
+  }
+  const badges = {
+    basic: 'M5 3h14v18H5z M12 7l-3 5 3 5 3-5z',
+    fan: 'M11 20 2 8l5-3 5 14-1-16h6l-4 16 6-13 4 3-10 11z',
+    pull: 'M4 4h16v10H4z M12 11v10m-4-4 4 4 4-4',
+    forced: 'M3 6l4 4 5-7 5 7 4-4-3 11H6z M7 21h10',
+    doubleFlip: 'M9 7h11v14H9z M6 16H3V3h11v1 M12 14h5m-2-2 2 2-2 2',
+    dove: 'M2 7l5 9c4 7 10 4 12-4l3-2-4-2-4 3L5 3l2 7z',
+    bonfire: 'M11 2c0 7-6 6-6 12a7 7 0 1 0 14 0l-2-7-3 4z M11 20q-4-3 1-7l2 6',
+    snowfall: 'M12 2v20M3 7l18 10M3 17 21 7M9 4l3 3 3-3M9 20l3-3 3 3',
+    ribbon: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M2 15Q16 14 22 7',
+    foretell: 'M2 12Q12-2 22 12 12 26 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    hypnosis: 'M12 12q3-3 4 0c1 7-10 7-10 0 0-10 15-10 15 0S7 26 2 14',
+    suggestion: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
+    summon: 'M12 2l3 7 6 3-6 3-3 7-3-7-6-3 6-3z M3 2v4m-2-2h4',
+  };
+  const automatic = (id) => id === 'forced' || id === 'foretell';
+  const nextMode = (id) => issue('manual', { id, manual: !data?.b.manual?.[id] });
+  function bindSkill(n, id) {
+    n.dataset.mastery = id;
+    n.dataset.mode =
+      id === 'doubleFlip' ? '被动' : automatic(id) ? (data?.b.manual?.[id] ? '手动' : '自动') : '';
+    if (!automatic(id)) return;
+    let timer,
+      ignore = 0;
+    const hold = () => {
+      ignore = Date.now() + 900;
+      nextMode(id);
+    };
+    n.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) timer = setTimeout(hold, 600);
+    });
+    for (const k of ['pointerup', 'pointercancel', 'pointerleave'])
+      n.addEventListener(k, () => clearTimeout(timer));
+    n.oncontextmenu = (e) => {
+      e.preventDefault();
+      clearTimeout(timer);
+      if (Date.now() >= ignore) hold();
+    };
+    n.addEventListener(
+      'click',
+      (e) => {
+        if (Date.now() < ignore) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      },
+      true
+    );
+  }
   let data,
     t,
     tab = 'gear',
@@ -182,7 +249,7 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
       pane,
       'p',
       ['击败任意野怪', '击败精英或领主', '击败区域或世界领主'][n] +
-        '，回冒险者公会领取奖励。每天北京时间零点刷新。',
+        '，回冒险者公会领取奖励。领齐三项加送 1 张技能残页，每天北京时间零点刷新。',
       'qHint'
     );
     el(pane, 'p', '奖励 · ' + (n + 1) + ' 印章 · ' + (n + 1) + ' 结晶 · ' + (n + 1) * 1000 + ' 金币');
@@ -202,6 +269,7 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
       issue('get');
       return;
     }
+    if (name === 'map') mapChoice = null;
     if (!dlg.open) fitting = {};
     if (name === 'looks') {
       category = focus || 'fashion';
@@ -283,8 +351,17 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
     btn(header, '×', close);
     const tabs = el(dlg, 'nav');
     if (!t)
-      for (const id of ['gear', 'bag', 'looks', 'enhance', 'trade'])
-        btn(tabs, names[id], () => open(id), id === tab ? 'sel' : '');
+      for (const id of ['gear', 'bag', 'skill', 'looks', 'enhance', 'trade', ...(world ? [] : ['chest'])])
+        btn(
+          tabs,
+          id === 'skill'
+            ? '✦ 技能'
+            : id === 'chest'
+              ? '宝箱' + (Object.values(data?.b.chests || {}).filter((c) => !c.open).length || '')
+              : names[id],
+          () => open(id),
+          id === tab ? 'sel' : ''
+        );
     else tabs.remove();
     dlg.append(main);
     if (!data) {
@@ -418,7 +495,7 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
         const cell = el(sheet, 'span', C.stats[k].replace('%', ''));
         el(cell, 'b', n + (C.stats[k].includes('%') ? '%' : ''));
       }
-      if (world) el(main, 'small', '新饰品与技能分支仅在幻术大陆生效。10 级可前往城堡后山（−168，−111）。');
+      if (world) el(main, 'small', '饰品仅在幻术大陆生效，技能两地通用。10 级可前往城堡后山（−168，−111）。');
       if (filter) {
         const r = row();
         el(r, 'b', C.slots[filter] + ' +' + rank(filter));
@@ -756,33 +833,120 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
         }
       }
     } else if (tab === 'skill') {
+      el(main, 'div', C.talents[me.classId], 'mwTalent');
+      const list = [
+        {
+          id: 'basic',
+          name: R.basicName(me.classId),
+          tip: R.basicRange(me.classId) + ' 米 · 满星提升 15% 伤害',
+        },
+        ...R.skills[me.classId],
+      ];
+      const cells = el(main, 'div', '', 'mwSkills');
+      for (const s of list) {
+        const lv = b.skills[s.id]?.lv || 0;
+        const n = btn(
+          cells,
+          '',
+          () => {
+            skillFocus = s.id;
+            render();
+          },
+          skillFocus === s.id ? 'sel' : ''
+        );
+        el(n, 'b').innerHTML =
+          '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
+          badges[s.id] +
+          '"/></svg>';
+        el(n, 'span', s.name);
+        el(n, 'small', '★'.repeat(lv) + '☆'.repeat(3 - lv));
+      }
+      const s = list.find((x) => x.id === skillFocus) || list[0],
+        id = s.id,
+        old = b.skills[id],
+        lv = old?.lv || 0;
+      el(main, 'b', s.name + ' · ' + lv + ' / 3 星' + (s.cd ? ' · 冷却 ' + s.cd / 1000 + ' 秒' : ''));
+      el(main, 'p', s.tip);
+      if (automatic(id)) btn(main, b.manual?.[id] ? '切换为自动' : '自动中 · 切换为手动', () => nextMode(id));
+      const unlocked = me.level >= 10 && (!world || b.arrived);
       el(
         main,
         'p',
-        '每项可升三阶，最高阶消耗 3 张残页。切换方向保留等级，需 5000 金和 3 枚印章。现有残页 ' +
-          b.rune +
-          ' 张。'
+        unlocked
+          ? '技能残页 ' +
+              b.rune +
+              ' 张 · 领主、精英、每日悬赏或商店获取' +
+              (b.tuition ? ' · 老玩家学费抵扣 ' + b.tuition + ' 金' : '')
+          : '10 级首次到达幻术大陆解锁 · 两地脱战后均可研习'
       );
-      for (const s of R.skills[me.classId]) {
-        const old = b.skills[s.id],
-          lv = old?.lv || 0;
-        el(main, 'b', s.name + '  ' + lv + ' / 3');
-        el(main, 'p', s.tip);
-        C.paths[s.id].forEach((path, i) => {
-          const swap = old && old.path !== i,
-            cost = C.prices[swap ? 3 : lv];
-          const suffix = swap ? '重修' : lv === 3 ? '已满' : cost[0] + ' 金 + ' + cost[1] + ' 印';
-          btn(
-            main,
-            path + ' · ' + suffix,
-            () =>
-              ask(path + '，确认花费 ' + cost.join(' 金 + ') + ' 印章？', () =>
-                issue('upgrade', { id: s.id, path: i, lv, old: old?.path ?? -1 })
-              ),
-            old?.path === i ? 'sel' : ''
-          ).disabled = lv === 3 && !swap;
-        });
-        el(main, 'hr');
+      C.paths[id].forEach((name, i) => {
+        const swap = !!old && old.path !== i,
+          full = !swap && lv === 3,
+          [gold, stamp, rune] = C.prices[swap || full ? 3 : lv];
+        const cost =
+          (swap ? gold : Math.max(0, gold - (b.tuition || 0))) +
+          ' 金' +
+          (stamp ? ' · ' + stamp + ' 印章' : '') +
+          (rune ? ' · ' + rune + ' 残页' : '');
+        const box = el(main, 'div', '', old?.path === i ? 'mwPath chosen' : 'mwPath');
+        el(box, 'b', (old?.path === i ? '✓ ' : '') + name);
+        el(box, 'p', C.growth[id][i]);
+        const text = full
+          ? '已满星'
+          : (swap ? '重修 · 保留星级' : lv + ' → ' + (lv + 1) + ' 星') + '　' + cost;
+        btn(box, text, () =>
+          ask(s.name + ' · ' + name + '，' + text + '？', () =>
+            issue('upgrade', { id, path: i, lv, old: old?.path ?? -1 })
+          )
+        ).disabled = full || !unlocked;
+      });
+    } else if (tab === 'chest') {
+      el(
+        main,
+        'p',
+        '各地首领每日首杀各选一次，变异领主每天另算一次。三个匣子奖励概率相同，北京时间零点重置。地面掉落仍可共享。'
+      );
+      const sites = [...C.zones.slice(1), ...C.frontiers, { name: '世界首领' }];
+      sites.push({ name: '变异领主' });
+      const pending = (k) => !!b.chests[k] && !b.chests[k].open;
+      for (const [k, site] of [...sites.entries()].sort(
+        ([i], [j]) => Number(pending(j)) - Number(pending(i))
+      )) {
+        const c = b.chests?.[k],
+          box = el(main, 'div', '', c && !c.open ? 'mwPath chosen' : 'mwPath');
+        el(
+          box,
+          'b',
+          site.name +
+            (c?.mutant ? ' · ' + sites[c.site].name : '') +
+            (c?.open ? ' · 已领 ' + c.open : c ? ' · 请选择' : ' · 未挑战')
+        );
+        const pool = C.hunts[c?.site ?? k];
+        if (pool) {
+          const detail = el(box, 'details');
+          el(detail, 'summary', pool.map((x) => C.relics[x][0]).join(' / '));
+          for (const key of pool) {
+            const [name, slot, job, desc, rate] = C.relics[key];
+            el(
+              detail,
+              'p',
+              name +
+                ' · ' +
+                C.slots[slot] +
+                ' · ' +
+                (R.classes[job]?.name || '全职业') +
+                '。' +
+                desc +
+                (rate ? '（' + (rate - 5) + '–' + (rate + 5) + '%）' : '')
+            );
+          }
+        } else el(box, 'small', k === 10 ? '随所在区域掉落，暗金概率提高' : '全部暗金均可能掉落');
+        if (c && !c.open) {
+          const line = row();
+          box.append(line);
+          for (let pick = 0; pick < 3; pick++)
+            btn(line, ['♠ 银匣', '♥ 红匣', '♣ 翠匣'][pick], () => issue('chest', { id: c.id, k, pick }));
+        }
       }
     } else if (tab === 'shop') {
       for (const [id, name, n] of [
@@ -919,6 +1083,68 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
       }
       btn(main, '取消交易', close);
     } else if (tab === 'map') {
+      el(main, 'div', '★ 队长　● 队友　☠ 领主　◷ 刷新　◆ 指引', 'mwLegend');
+      const atlas = el(main, 'canvas', '', 'mwAtlas');
+      atlas.width = atlas.height = 700;
+      const dest = el(main, 'p', '点地图选择位置，或从下方选择队友和领主');
+      const tools = row();
+      const choose = (q) => {
+        mapChoice = q;
+        dest.textContent = q.name + ' · ' + Math.round(R.range(q, radar.p || { x: 0, z: 0 })) + ' 米';
+        tools.replaceChildren();
+        btn(
+          tools,
+          '追踪',
+          () => {
+            guide(q);
+            close();
+          },
+          'sel'
+        );
+        if (radar.leader === me.id)
+          btn(tools, '队伍集合', () => {
+            send({ type: 'squad', op: 'pin', x: q.x, z: q.z });
+            close();
+          });
+        paintAtlas(atlas, radar.p || { x: 0, z: 0 }, radar, false, radar.angle, q);
+      };
+      paintAtlas(atlas, radar.p || { x: 0, z: 0 }, radar, false, radar.angle);
+      atlas.onclick = (e) => {
+        const r = atlas.getBoundingClientRect(),
+          val = (f) => Math.max(-320, Math.min(320, Math.round(f * 700 - 350)));
+        choose({
+          name: '地图标点',
+          x: val((e.clientX - r.left) / r.width),
+          z: val((e.clientY - r.top) / r.height),
+        });
+      };
+      if (mapChoice) choose(mapChoice);
+      for (const [id, name, x, z, dead] of radar.team || [])
+        btn(row(), (id === radar.leader ? '★ ' : '') + name + (dead ? ' · 倒地' : '') + ' · 追踪', () => {
+          guide({ id, name, x, z });
+          close();
+        });
+      for (const [k, x, z, until, mut] of radar.hunt || []) {
+        const name = [...C.zones.slice(1), ...C.frontiers][k]?.name || '世界首领';
+        const line = row();
+        btn(
+          line,
+          (mut ? '变异 · ' : '') +
+            name +
+            ' · ' +
+            (until ? Math.max(0, Math.ceil((until - radar.t) / 1000)) + '秒' : '存活'),
+          () => {
+            guide({ name, x, z });
+            close();
+          },
+          mut ? 'sel' : ''
+        );
+        if (radar.leader === me.id)
+          btn(line, '集合', () => {
+            send({ type: 'squad', op: 'pin', x, z });
+            close();
+          });
+      }
       el(main, 'p', '选择地点追踪方向 · ★ 越多越危险');
       for (const z of C.zones)
         btn(row(), z.name + '  ' + ('★'.repeat(z.id) || '安全区'), () => {
@@ -952,6 +1178,16 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
     if (m.type === 'veilPack') {
       if (!m.catalog && data?.me.id === m.me.id && data.me.version === m.me.version) m.catalog = data.catalog;
       data = m;
+      if (ready) {
+        const count = Object.values(m.b.chests || {}).filter((c) => !c.open).length;
+        ready.hidden = !count;
+        ready.textContent = '♛ 领主宝箱 ×' + count;
+      }
+      document.querySelectorAll('[data-mastery]').forEach((n) => {
+        const id = n.dataset.mastery;
+        n.dataset.mode =
+          id === 'doubleFlip' ? '被动' : automatic(id) ? (m.b.manual?.[id] ? '手动' : '自动') : '';
+      });
       onPack(m);
       drawQuest();
       if (!t) render();
@@ -989,6 +1225,15 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
   }
   return {
     open,
+    bindSkill,
+    get skillState() {
+      return data?.b;
+    },
+    setRadar(r) {
+      radar = r;
+      const canvas = main.querySelector('.mwAtlas');
+      if (canvas && dlg.open) paintAtlas(canvas, r.p, r, false, r.angle, mapChoice);
+    },
     receive,
     issue,
     close,
@@ -1010,4 +1255,141 @@ export function createUI({ send, notice, world = false, onPack = () => {}, guide
       return drops;
     },
   };
+}
+
+// One world-to-map transform for the atlas and minimap. Team positions come from
+// the server even when a teammate is outside the local monster snapshot.
+export function paintAtlas(canvas, p, radar, small = false, angle = 0, follow = null, mobs = []) {
+  const g = canvas.getContext('2d'),
+    s = canvas.width,
+    c = s / 2,
+    scale = c / (small ? 64 : 350);
+  const pos = (x, z) => [c + (x - (small ? p.x : 0)) * scale, c + (z - (small ? p.z : 0)) * scale];
+  g.save();
+  g.fillStyle = '#152938';
+  g.fillRect(0, 0, s, s);
+  const labels = [];
+  function mark(x, z, clr, r, name = '', pin = false) {
+    let [u, v] = pos(x, z);
+    const d = Math.hypot(u - c, v - c);
+    if (small && d > c - 15) {
+      if (!pin) return;
+      const a = Math.atan2(v - c, u - c);
+      u = c + (c - 26) * Math.cos(a);
+      v = c + (c - 26) * Math.sin(a);
+      g.save();
+      g.translate(u, v);
+      g.rotate(a);
+      g.fillStyle = clr;
+      g.beginPath();
+      g.moveTo(17, 0);
+      g.lineTo(3, -7);
+      g.lineTo(3, 7);
+      g.fill();
+      g.restore();
+      if (name) name += ' ' + Math.round(Math.hypot(x - p.x, z - p.z)) + 'm';
+    }
+    g.fillStyle = clr;
+    g.strokeStyle = '#12202d';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(u, v, r, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    if (name) {
+      g.font = 'bold ' + (small ? 18 : 24) + 'px system-ui';
+      g.textAlign = 'center';
+      g.lineWidth = 4;
+      const w = g.measureText(name).width / 2 + 4;
+      const height = small ? 20 : 27;
+      let tx = u,
+        ty = v;
+      for (const off of [-1, 1, -2, 2, -3, 3]) {
+        ty = Math.max(height, Math.min(s - 5, v + off * height + height * 0.35));
+        const margin = small ? c - Math.sqrt(Math.max(0, (c - 4) ** 2 - (ty - height * 0.35 - c) ** 2)) : 0;
+        tx = Math.max(margin + w, Math.min(s - margin - w, u));
+        if (margin + w > c) continue;
+        if (!labels.some(([a, b, r]) => Math.abs(a - tx) < w + r && Math.abs(b - ty) < height)) break;
+      }
+      labels.push([tx, ty, w]);
+      g.strokeText(name, tx, ty);
+      g.fillText(name, tx, ty);
+    }
+  }
+  const places = [...C.zones.slice(1), ...C.frontiers];
+  for (const z of places) {
+    g.beginPath();
+    g.arc(...pos(z.x, z.z), 49 * scale, 0, Math.PI * 2);
+    g.fillStyle = z.id ? '#224541' : '#453349';
+    g.fill();
+  }
+  g.beginPath();
+  g.arc(...pos(0, 0), 40 * scale, 0, Math.PI * 2);
+  g.fillStyle = '#30524a';
+  g.fill();
+  function rect(x, z, w, h, fill) {
+    const [u, v] = pos(x - w / 2, z - h / 2);
+    g.fillStyle = fill;
+    g.fillRect(u, v, w * scale, h * scale);
+  }
+  rect(-136, 138, 44, 25, '#38709a');
+  rect(-136, 139, 5, 14, '#ceaa7c');
+  rect(0, 0, 72, 7, '#997654');
+  rect(0, 0, 7, 72, '#997654');
+  for (const [x, z, w, h] of C.walls) rect(x, z, w * 2, h * 2, '#a39479');
+  if (!small) {
+    g.strokeStyle = '#92a89725';
+    g.lineWidth = 1;
+    for (let i = -300; i <= 300; i += 50) {
+      g.beginPath();
+      g.moveTo(...pos(i, -320));
+      g.lineTo(...pos(i, 320));
+      g.moveTo(...pos(-320, i));
+      g.lineTo(...pos(320, i));
+      g.stroke();
+    }
+  }
+  for (const h of C.houses)
+    mark(
+      h.x,
+      h.z,
+      h.role ? '#ffda8a' : '#567478',
+      small ? 5 : 3,
+      h.role && small && Math.hypot(p.x - h.x, p.z - h.z) < 9 ? h.name.slice(0, 2) : ''
+    );
+  for (const m of mobs) if (m.rank < 2) mark(m.x, m.z, m.rank ? '#ffac4d' : '#ef6972', m.rank ? 6 : 3);
+  if (!small) mark(0, 0, '#ffe5a4', 8, '幻术小镇');
+  for (const [k, x, z, until, mut] of radar.hunt || []) {
+    const name = places[k]?.name || '世界首领';
+    mark(
+      x,
+      z,
+      until ? '#8a9ba8' : mut ? '#ff6fda' : '#ff8468',
+      mut ? 11 : 8,
+      small ? (mut ? '变异' : until ? '刷新' : '☠') : (until ? '◷ ' : mut ? '变异 ' : '☠ ') + name
+    );
+  }
+  if (follow) mark(follow.x, follow.z, '#67dcff', 8, '◆', true);
+  for (const [id, name, x, z, dead] of radar.team || [])
+    mark(x, z, dead ? '#adb0bd' : '#67ffbd', 8, (id === radar.leader ? '★' : '') + name.slice(0, 5), true);
+  g.translate(...pos(p.x, p.z));
+  g.rotate(-angle);
+  g.beginPath();
+  g.moveTo(0, -14);
+  g.lineTo(11, 9);
+  g.lineTo(0, 5);
+  g.lineTo(-11, 9);
+  g.closePath();
+  g.fillStyle = '#fff';
+  g.fill();
+  g.strokeStyle = '#18112a';
+  g.lineWidth = 2;
+  g.stroke();
+  g.restore();
+  g.save();
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.font = 'bold 16px system-ui';
+  g.fillText('N', c, 18);
+  g.restore();
 }

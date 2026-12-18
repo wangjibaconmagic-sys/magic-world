@@ -103,6 +103,18 @@ function create({ players, send, now = Date.now }) {
     const id = p.identityId;
     const note = (text) => send(p.ws, { type: 'squadNote', text });
     let g = groups.get(id);
+    if(m.op==='pin'){
+      if(!g||g.leader!==id)return note('仅队长可以标点');
+      if(!['world','veil'].includes(p.room)||!active(p)||p.pinUntil>now())return;
+      const limit=p.room==='veil'?325:600;
+      if(![m.x,m.z].every(v=>Number.isFinite(v)&&Math.abs(v)<=limit))return;
+      p.pinUntil=now()+1500;
+      for(const key of g.members.keys()){
+        const q=players.get(key);
+        if(q?.room===p.room)send(q.ws,{type:'squadPin',room:p.room,x:Math.round(m.x),z:Math.round(m.z),from:id});
+      }
+      return;
+    }
     if (m.op === 'mode') {
       if (!modes.includes(m.mode)) return note('未知攻击模式');
       p.attackMode = m.mode;

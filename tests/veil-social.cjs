@@ -78,10 +78,12 @@ run(async () => {
   await reject(b);
   await reject(safe);
   await reject(other);
+  act(a,'hit',c.id);
+  await c.take('veilFx',m=>m.tag==='闪避'&&m.id===c.id);
   act(a, 'skill', c.id, 'snowfall');
   await c.take('veilFx', (m) => m.tag === 'snowfall' && m.id === c.id && m.n > 0);
   assert(!a.events.some((m) => m.tag === 'snowfall' && m.id === b.id && m.n > 0));
-  await mode('all');
+  await wait(720);await mode('all');
   act(a, 'hit', b.id);
   await b.take('veilFx', (m) => m.tag === 'basic' && m.id === b.id && m.n > 0);
   await wait(500);

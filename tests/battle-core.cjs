@@ -8,7 +8,7 @@ for(const job of Object.values(R.classes)){
   assert.equal(R.skills[job.id].length,4);
   const w=R.basic,reach=R.basicRange(job.id);
   assert.equal(new Set(R.skills[job.id].map(s=>s.id)).size,4);
-  assert(R.skills[job.id].every(s=>s.cd>0&&!s.passive));
+  assert(R.skills[job.id].every(s=>s.id==='doubleFlip'?s.cd===0:s.cd>0));
   assert.equal(B.attackProfile({classId:job.id},2).cooldownMs,R.attackMs(job));
   for(const distance of [0,2,3,5,reach]){
     const t={...mob,z:distance};
@@ -32,7 +32,7 @@ assert(!B.choose(p,{angle:0,aimZ:-1,aimX:0},[{...mob,z:-1}],30,()=>true,()=>fals
 let hits=0;
 B.area(p,'fan',[mob,mob,{...mob,id:'second'}],()=>true,()=>hits++);
 assert.equal(hits,2);
-assert.equal(B.rollHit(p,{vulnerableUntil:30},{...hit,forced:true},10,0,()=>0).dmg,34);
+assert.equal(B.rollHit(p,{vulnerableUntil:30},{...hit,forced:true},10,0,()=>0).dmg,35);
 assert.equal(B.rollHit(p,mob,hit,0,0,()=>0).dmg,20);
 assert.equal(B.rollHit(p,mob,hit,0,7,()=>99).dmg,9);
 // 轻量魔兽化：护甲曲线、等级差软压制与品质

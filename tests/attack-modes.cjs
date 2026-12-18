@@ -39,6 +39,8 @@ run(async () => {
   await mode('team');
   await blocked(b);
   a.cast(c.id);
+  await c.take('hit',e=>e.from===a.id&&e.dodged&&e.dmg===0);
+  await wait(730);a.cast(c.id);
   await c.take('hit', (e) => e.from === a.id && e.dmg > 0);
   a.skill('snowfall', c.id);
   await c.take('hit', (e) => e.weaponId === 'snowfall');

@@ -1,5 +1,5 @@
 // Small, shared inventory paintings. The ground sprites use the same pixels as the bag.
-const tints = ['#d4dfed', '#58edab', '#52bbff', '#c182ff', '#ffa440'];
+const tints = ['#d4dfed', '#58edab', '#52bbff', '#c182ff', '#ffce56','#ff762b'];
 const cache = new Map();
 export function itemArt(slot, q = 0) {
   const key = slot + q;

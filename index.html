@@ -1022,6 +1022,7 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
 
 <!--shared:profile--><dialog id="profile" class="panel">
   <button id="closeProfile" aria-label="关闭菜单">✕</button>
+  <button type="button" id="mwSkills">✦ 技能</button>
   <div id="whoName">未建立角色</div>
   <div id="whoClass"><span id="whoDot"></span><span id="whoClassText">—</span></div>
   <div id="whoLevel">等级 1 · 0/15 经验</div>
@@ -1163,9 +1164,9 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
   <div id="specialBtns"></div>
 </div>
 
-<!--shared:actions--><link rel="stylesheet" href="/veil.css?v=36">
-<script src="/veil-core.js?v=33"></script>
-<script src="/combat.js?v=29-level"></script>
+<!--shared:actions--><link rel="stylesheet" href="/veil.css?v=37">
+<script src="/veil-core.js?v=37"></script>
+<script src="/combat.js?v=37"></script>
 <script src="/sounds.js?v=18"></script>
 <script type="importmap">
 { "imports": { "three": "/three.module.js" } }
@@ -1174,8 +1175,9 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
 <script type="module">
 import * as THREE from 'three';
 import {gate as veilGate,label as veilLabel} from '/veil-map.js';
-import {createSquad} from '/team-ui.js?v=35';
-import {createUI as veilUI} from '/veil-ui.js?v=33';
+import {arcana} from '/arcana.js?v=37';
+import {createSquad} from '/team-ui.js?v=37';
+import {createUI as veilUI} from '/veil-ui.js?v=37';
 import {circuit} from '/circuit.js?v=15';
 import {machine} from '/stack-machine.js?v=21';
 import {encoreUI} from '/encore.js?v=34';
@@ -1251,6 +1253,7 @@ app.appendChild(renderer.domElement);
 window.__mwRenderer=renderer; // 性能验收探针（只读 draw calls/三角数）
 
 const scene = new THREE.Scene();
+const arc=arcana(scene);
 scene.background = new THREE.Color(0x241547);
 scene.fog = new THREE.Fog(0x594579, 85, 330);
 
@@ -6802,6 +6805,8 @@ function rankLabel(n){
   if(n.rank === 'elite') return ['精英','elite'];
   return ['普通',''];
 }
+let islandMarker;
+window.addEventListener('trackMate',e=>islandMarker={id:e.detail.id});
 const mmap=document.getElementById('minimap'), mctx=mmap?mmap.getContext('2d'):null;
 let lastMapDraw=0;
 const LANDMARKS_MINI=[
@@ -6845,9 +6850,18 @@ function updateMinimap(nowMs){
     if(!n.wizard.root.visible) continue;
     dot(n.x,n.z, n.rank==='boss'?6:n.hostile?4:3, n.hostile?'#ff5a5a':'#7ee787');
   }
-  for(const r of Multiplayer.remotes.values()){
-    if(r.deadSync) continue;
-    dot(r.wizard.root.position.x, r.wizard.root.position.z, 4, '#ffffff');
+  for(const [id,r] of Multiplayer.remotes){
+    const pos=r.wizard.root.position,mate=islandTeam.member(id);
+    const [x,y]=dot(pos.x,pos.z,mate?7:4,r.deadSync?'#999':mate?'#61ffb1':'#fff');
+    if(mate){
+      const text=(id===islandTeam.leader()?'★ ':'')+(r.name||'队友').slice(0,5);
+      g.fillStyle='#77ffbe';g.strokeText(text,x,y-9);g.fillText(text,x,y-9);
+      if(islandMarker?.id===id)Object.assign(islandMarker,{x:pos.x,z:pos.z});
+    }
+  }
+  if(islandMarker&&Number.isFinite(islandMarker.x)){
+    const [x,y]=dot(islandMarker.x,islandMarker.z,7,'#4dd8ff');
+    g.fillStyle='#aeebff';g.fillText('◆ '+Math.round(Rules.range(P,islandMarker))+'m',x,y-10);
   }
   if(qPoint&&!track.active){
     const [x,y]=dot(qPoint[0],qPoint[1],7,'#492819');
@@ -6879,6 +6893,7 @@ function updateTargetFrame(){
     }
     if(n.marked) status.push('易伤');
     if(n.ribbon)status.push('虚弱');
+    if(n.confused)status.push('混乱');
     if(n.asleep)status.push('睡眠');
     if(n.slowed)status.push('减速');
     if(n.windup) status.push('正在施法');
@@ -7543,7 +7558,8 @@ function renderClassSkillBtns(){
       b.dataset.classSkill=d.id;b.dataset.classCd=d.id;
       if(!mobile)b.className='actionBtn classSkillBtn desktopOnly';
       b.innerHTML='<span class="spLabel">'+classSkillName(d.id)+'</span>'+(mobile?'':'<em>'+(i+1)+'</em>');
-      if(mobile)b.addEventListener('pointerdown',e=>{e.preventDefault();useClassSkill(d.id);});
+      if(typeof masteryLink==='function')masteryLink(b,d.id);
+      if(mobile)b.addEventListener('click',()=>useClassSkill(d.id));
       box.appendChild(b);
     });
   }
@@ -7616,7 +7632,11 @@ function useSpecial(skillId){
   sendPosition();
   Multiplayer.sendEvent({type:'special',skillId:id});
 }
+function masteryLink(b,id){
+  queueMicrotask(()=>{if(b.isConnected)veilMenu.bindSkill(b,id)});
+}
 function useClassSkill(id){
+  if(id==='doubleFlip')return veilMenu.open('skill');
   if((inHall && roomId!=='theater'&&!inEncore)||driving||creationOpen||combat.dead||shopOpen||chatBox.open||sessionStatus!=='alive')return;
   const at=performance.now();
   if(at<combat.stunUntil||at<combat.sleepUntil)return combatHint('暂时无法行动');
@@ -7625,8 +7645,8 @@ function useClassSkill(id){
   if(at<gcdUntil)return combatHint('技能准备中');
   sendPosition();
   const msg={type:'skill',skillId:id,angle:camYaw+Math.PI};
-  if(['pull','dove','snowfall','hypnosis','ribbon','summon','bonfire'].includes(id)){
-    const target=id==='bonfire'?softTarget:attackTarget(Rules.skillRange);
+  if(['pull','dove','snowfall','hypnosis','summon','bonfire'].includes(id)){
+    const target=id==='bonfire'?softTarget:attackTarget(id==='dove'?20:Rules.skillRange);
     if(target)msg.targetId=target.id;
     if(id==='bonfire'){msg.aimX=aimPoint.x;msg.aimZ=aimPoint.z;}
   }
@@ -7647,7 +7667,7 @@ function fan(x,z,angle,show=false){
     const f=(performance.now()-start)/(show?2300:550);
     cards.forEach((o,i)=>{
       if(f>=1||map!==inHall){o.removeFromParent();return;}
-      const a=angle+(i-5)*(show?.21:Math.PI/10)+(show?f*6:0),r=show?Math.sin(f*Math.PI)*3:f*6;
+      const a=angle+(i-5)*(show?.21:Math.PI/10)+(show?f*6:0),r=show?Math.sin(f*Math.PI)*3:f*10;
       o.position.set(x+Math.sin(a)*r,1.6+Math.sin(f*Math.PI)*(show?4:.6),z+Math.cos(a)*r);
       o.rotation.set(f*5,a,f*9);
     });
@@ -7794,22 +7814,22 @@ function skillTargetPos(d){
   return new THREE.Vector3(d.x||0,1.6,d.z||0);
 }
 // One shared billboard texture. No mesh or per-frame text painting for awake actors.
-let zzMaterial;
-function sleepBadge(w,asleep,y){
+const statusMaterials={};
+function sleepBadge(w,asleep,y,symbol='Z'){
   if(!asleep){if(w.zz)w.zz.visible=false;return;}
-  if(!w.zz){
-    if(!zzMaterial){
+  if(!w.zz||w.zz.material!==statusMaterials[symbol]){
+    if(!statusMaterials[symbol]){
       const c=document.createElement('canvas');c.width=224;c.height=142;
       const ctx=c.getContext('2d');ctx.lineJoin='round';ctx.lineWidth=14;
       ctx.strokeStyle='#2b194b';ctx.fillStyle='#ecfaff';
       for(const [size,x,h] of [[74,28,125],[103,95,95]]){
         ctx.font='italic 900 '+size+'px system-ui';
-        ctx.strokeText('Z',x,h);ctx.fillText('Z',x,h);
+        ctx.strokeText(symbol,x,h);ctx.fillText(symbol,x,h);
       }
       const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;
-      zzMaterial=new THREE.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false});
+      statusMaterials[symbol]=new THREE.SpriteMaterial({map,transparent:true,depthWrite:false,depthTest:false});
     }
-    w.zz=new THREE.Sprite(zzMaterial);w.zz.name='SleepZZ';w.zz.userData.sharedPart=true;
+    if(w.zz){w.zz.material=statusMaterials[symbol]}else w.zz=new THREE.Sprite(statusMaterials[symbol]);w.zz.name='SleepZZ';w.zz.userData.sharedPart=true;
     w.zz.renderOrder=99;w.zz.scale.set(1.65,1.05,1);w.root.add(w.zz);
   }
   w.zz.visible=true;w.zz.position.set(0,y,0);
@@ -7825,7 +7845,7 @@ function skillFx(d){
     gcdUntil=localDeadline(d.lockUntil);
     if(d.id==='summon'){ spiritActive=true; if(d.mode) spiritMode=d.mode; renderClassSkillBtns(); }
     if(d.id==='foretell')combat.foretold=true;
-    const msgs={doubleFlip:'双翻 · 4 秒内双倍概率提高到 50%',foretell:'预言 · 下一击必闪',ribbon:'彩带 · 目标伤害降低 30%',suggestion:'暗示 · 生命 +'+d.healed,fan:'🃏 开扇！',pull:'🪝 拉牌！',forced:'🃏 强选就绪：下次攻击 300%',dove:'🕊 出鸽！',bonfire:'🔥 吞火',snowfall:'❄️ 雪花纸！',summon:'🔮 通灵：'+(SPIRIT_MODE_NAMES[d.mode]||''),hypnosis:d.asleep?'🔮 催眠成功！':'催眠失败'};
+    const msgs={doubleFlip:'双翻 · 常驻被动',foretell:'预言 · 下一击必闪',ribbon:'彩带 · 护盾生效 8 秒',suggestion:'暗示 · 生命 +'+d.healed,fan:'🃏 开扇！',pull:'🪝 拉牌！',forced:'🃏 强选就绪',dove:'🕊 出鸽！',bonfire:'🔥 吞火',snowfall:'❄️ 雪花纸！',summon:'🔮 通灵：'+(SPIRIT_MODE_NAMES[d.mode]||''),hypnosis:'🔮 催眠已施放'};
     if(msgs[d.id]) combatHint(msgs[d.id]);
   }
   const casterPos = ownFx ? player.root.position : (Multiplayer.remotes.get(d.from)?.wizard.root.position || new THREE.Vector3(d.x||0,0,d.z||0));
@@ -7834,19 +7854,12 @@ function skillFx(d){
     case 'ribbon': burst(tp,0xff81bc,36,3.8,.7,.35,1);break;
     case 'doubleFlip': case 'foretell': case 'suggestion':
       burst(casterPos.clone().add(new THREE.Vector3(0,1.4,0)),{doubleFlip:0xffd56a,foretell:0xb392fc,suggestion:0x82fbd5}[d.id],32,3,.65,.33,1.5);break;
-    case 'fan': fan(d.x,d.z,d.angle||0); break;
+    case 'fan': fan(d.x,d.z,d.angle||0); if(d.full)fan(d.x,d.z,d.angle+Math.PI);break;
     case 'pull': burst(new THREE.Vector3(d.tx??d.x,2,d.tz??d.z),0xff9a3c,40,4,.7,.4,1.2); burst(casterPos.clone().setY(2),0xff9a3c,18,3,.5,.35,1); break;
     case 'forced': burst(casterPos.clone().setY(2),0xffd76a,42,4,.9,.4,1.4); break;
-    case 'dove': {
-      const grp=new THREE.Group();
-      const white=new THREE.MeshBasicMaterial({color:0xffffff});
-      const bdy=new THREE.Mesh(new THREE.SphereGeometry(.32,10,8),white); bdy.scale.set(1,.8,1.35); grp.add(bdy);
-      for(const sx of [-1,1]){ const w=new THREE.Mesh(new THREE.ConeGeometry(.16,.7,6),white); w.position.set(sx*.42,.12,-.05); w.rotation.z=sx*1.25; grp.add(w); }
-      grp.position.set(tp.x,9,tp.z);
-      scene.add(grp);
-      fallingFx.push({obj:grp,from:new THREE.Vector3(tp.x,9,tp.z),to:new THREE.Vector3(tp.x,1.8,tp.z),start:performance.now(),dur:d.delay||360});
+    case 'dove':
+      if(d.pierce)arc.flash({tag:'出鸽',big:true,sx:d.x,sz:d.z,x:d.x+20*Math.sin(d.angle),z:d.z+20*Math.cos(d.angle)});
       break;
-    }
     case 'bonfire': {
       const id=d.zoneId;
       const grp=new THREE.Group();
@@ -8668,6 +8681,7 @@ function openBag(){
   resetGameInput();sendPosition();closeOtherPanels();veilMenu.open();
 }
 function closeBag(){ if(veilMenu.active)veilMenu.close();clearGearPreview(); }
+document.getElementById('mwSkills').onclick=()=>{profile.close();resetGameInput();veilMenu.open('skill')};
 document.getElementById('btnBag')?.addEventListener('click',openBag);
 document.getElementById('btnBagProfile')?.addEventListener('click',()=>{ profile.close(); openBag(); });
 rentBtn.onclick=()=>showToast('🏪 招商中，敬请期待——奥莱大道虚位以待！');
@@ -9480,7 +9494,7 @@ function setNpcs(items){
     if(n.windup && !data.windup && !data.asleep) burst(n.ring.position,0xff4760,26,4,0.65);
     const redraw=n.hp!==data.hp;
     Object.assign(n,data);
-    sleepBadge(n.wizard,!!n.asleep&&n.hp>0,n.wizard.label.position.y+.76);
+    sleepBadge(n.wizard,!!(n.asleep||n.confused)&&n.hp>0,n.wizard.label.position.y+.76,n.confused?'?':'Z');
     n.wizard.robeMat.emissive.setHex(n.marked?0x832475:0);
     const ground=inHall?0:(Number.isFinite(n.y)?n.y:terrainHeight(n.x,n.z));
     n.pos.set(n.x,ground,n.z);
@@ -10712,6 +10726,15 @@ const Multiplayer = {
     if((data.type==='veilTravel'&&data.enter)||(data.type==='session'&&data.character?.room==='veil')){
       localStorage.setItem('mw_veil','1');location.replace('/veil.html');return;
     }
+    if(data.type==='magic37'){
+      const root=(data.from===Multiplayer.myId?player:Multiplayer.remotes.get(data.from)?.wizard)?.root;
+      if(data.tag==='彩带'||data.tag==='破盾')arc.barrier(root,data.tag==='彩带');
+      if(data.tag==='治疗')sfx.play('heal',.42);
+      if(data.tag==='谢幕')sfx.play('critical',.34);
+      arc.flash({...data,delay:data.tag==='出鸽'?data.n*180:0});return;
+    }
+    if(data.type==='squadPin'){islandMarker={x:data.x,z:data.z};showToast('队长标记了集合点');return}
+    if(data.type==='squadState'&&!data.leader)islandMarker=null;
     if(islandTeam.receive(data))return;
     if(veilMenu.receive(data)){if(data.type==='veilNear')refreshParcels();return;}
     if(stack.on(data)||encore.on(data))return;
@@ -10936,7 +10959,9 @@ const Multiplayer = {
       if(journal.open)journal.close();
       questState=null;partyRoomState=null;qPoint=null;qMarker.visible=false;continueActs=false;
       renderQuestTracker();
-      this._handleSession(data);return;
+      this._handleSession(data);
+      if(data.character?.classId)veilMenu.issue('get');
+      return;
     }
     if(data.type === 'combat'){ syncServerClock(data.serverTime); applyServerCharacter(data.character); return; }
     if(data.type === 'snapshot'){ this._handleSnapshot(data); return; }
@@ -10947,7 +10972,7 @@ const Multiplayer = {
       const start = new THREE.Vector3(data.x, data.y, data.z);
       const dir = new THREE.Vector3(data.dx, data.dy, data.dz);
       if(dir.lengthSq() > 0) spawnSpell(start, dir, data.color, {
-        fx:data.fx,speed:data.speed,targetId:data.targetId,flightMs:data.flightMs,enhanced:data.plus===5&&(data.from===this.myId||!encore.hide&&audibleLevel(data)>0),
+        fx:data.fx,speed:data.speed,targetId:data.targetId,flightMs:data.flightMs,enhanced:(data.star||data.plus===5)&&(data.from===this.myId||!encore.hide&&audibleLevel(data)>0),
       });
       const rr = this.remotes.get(data.from);
       if(rr) rr.castUntil = performance.now() + 450;
@@ -11194,7 +11219,7 @@ const Multiplayer = {
       try { this._handleData(JSON.parse(ev.data)); } catch(e){}
     };
     ws.onclose = () => {
-      islandTeam.reset();veilMenu.reset();starView?.close();clearStarRequest();seenCurtain=0;
+      islandMarker=null;islandTeam.reset();veilMenu.reset();starView?.close();clearStarRequest();seenCurtain=0;
       if(quizOpen) showToast('连接断开，本次答题已结束。');
       quizDebuffClient=false;
       closeQuiz();hideInteractPrompt();
@@ -11394,6 +11419,13 @@ function updateSkyBodies(hour){
   if(scene.userData.skyStars)scene.userData.skyStars.position.copy(camera.position);
 }
 /* ---------- 主循环 ---------- */
+mmap.style.pointerEvents='auto';
+mmap.title='队长点击地图标记集合点';
+mmap.addEventListener('click',e=>{
+  if(islandTeam.leader()!==Multiplayer.myId)return showToast('组队后，队长点地图可标记集合点');
+  const b=mmap.getBoundingClientRect(),q=player.root.position;
+  Multiplayer.sendEvent({type:'squad',op:'pin',x:q.x+350*((e.clientX-b.left)/b.width-.5),z:q.z+350*((e.clientY-b.top)/b.height-.5)});
+});
 const islandTeam=createSquad({send:m=>Multiplayer.sendEvent(m),notice:showToast,interrupt:()=>{resetGameInput();sendPosition();closeOtherPanels()}});
 const veilMenu=veilUI({world:true,send:m=>Multiplayer.sendEvent(m),notice:showToast,islandBag:(id,host)=>({supply:renderBagItems,coins:renderBagCoins,collection:renderBagCollection})[id](host)});
 const veilArch=veilGate(scene,-168,terrainHeight(-168,-111),-111);
@@ -11422,7 +11454,7 @@ const clock = new THREE.Clock();
 let firstFrame = true;
 let lastRenderAt=0, perfFrames=0, perfStart=0;
 function animate(now){
-  requestAnimationFrame(animate);
+  requestAnimationFrame(animate);arc.step();
   if(document.hidden) return;              // 切到后台不再空转渲染
   now = now === undefined ? performance.now() : now;
   // 高刷屏也封顶 60 帧；手机流畅档封顶 30 帧，少一半发热

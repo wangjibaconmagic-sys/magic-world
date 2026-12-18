@@ -15,6 +15,9 @@ async function main(){
   data.close();
   await start();
   const [a,b,m,e]=await Promise.all(ids.map(args=>join(...args)));
+  for(const [p,id] of [[a,'forced'],[m,'foretell']]){
+    p.send({type:'veil',op:'manual',id,manual:true});await p.take('veilPack',v=>v.b.manual[id]);
+  }
   for(const p of [a,b,m,e])p.send({type:'squad',op:'mode',mode:'all'});
   a.move(83,40);b.move(83,72);await wait(80);
   a.cast(b.id);await a.take('action',v=>v.action==='basic'&&!v.until);
@@ -59,8 +62,7 @@ async function main(){
   const npc=(c,id)=>c.npcs.find(t=>t.id===id);
   let n=npc(m,'shadow-boss');assert(n);
   m.move(n.x,n.z-1.5);await wait(120);m.skill('hypnosis',n.id);
-  const hyp=await m.take('classSkill',v=>v.id==='hypnosis'&&v.asleep);
-  assert.equal(hyp.sleepUntil-hyp.serverTime,5000);
+  await m.take('magic37',v=>v.tag==='弱攻'&&v.id===n.id);
   m.move(110,30);await wait(900);
   b.events.length=0;
   let bossHit=null;
@@ -71,7 +73,7 @@ async function main(){
   }
   assert(bossHit&&bossHit.dmg>0,'boss wakes and retaliates after a suppressed hit');
   assert(b.events.filter(v=>v.type==='strike'&&v.targetId==='shadow-boss').length>=4);
-  console.log('PASS: sleep, boss retaliates during sustained attacks');
+  console.log('PASS: weakened boss retaliates during sustained attacks');
   // Use an undamaged rabbit. Keep the attacker 14m away for the kill.
   b.move(100,30);await wait(300);
   for(let i=0;i<7;i++){
@@ -105,15 +107,15 @@ async function main(){
   const card=await a.take('cast',v=>v.from===a.id&&v.serverTime>=star.until);
   assert.equal(card.fx,'card');assert.equal(card.dmg,10);
   console.log('PASS: legacy attacks disabled, fixed cooldown across gear changes, equipped star seen by both clients');
-  a.skill('doubleFlip');await a.take('classSkill',v=>v.id==='doubleFlip');
+  a.skill('doubleFlip');await wait(150);assert(!a.events.some(v=>v.type==='classSkill'&&v.id==='doubleFlip'));
   m.skill('suggestion');await m.take('classSkill',v=>v.id==='suggestion'&&v.healed===18);
   b.move(130,25);await wait(350);
   b.skill('ribbon',a.id);await b.take('classSkill',v=>v.id==='ribbon');
   m.skill('foretell');await m.take('classSkill',v=>v.id==='foretell');
-  a.skill('doubleFlip');const lock=await a.take('action',v=>v.action==='doubleFlip'&&v.until>0);
+  a.skill('fan');const lock=await a.take('classSkill',v=>v.id==='fan'&&v.from===a.id&&v.serverTime>=star.serverTime);
   a.ws.close();await wait(120);
   const again=await join(...ids[0]);
-  again.skill('doubleFlip');await again.take('action',v=>v.action==='doubleFlip'&&v.until===lock.until);
+  again.skill('fan');await again.take('action',v=>v.action==='fan'&&v.until===lock.until);
   await stop();
   const saved=new DB(db,{readonly:true});
   const row=saved.prepare("SELECT weapon,owned_json FROM characters WHERE class_id='card'").get();

@@ -1,5 +1,6 @@
 'use strict';
 const AB = require('../vendor/rpgjs/action-battle.cjs');
+const M=require('./mastery');
 const rules = require('../combat.js');
 const { randomInt } = require('node:crypto');
 
@@ -61,10 +62,10 @@ function rollHit(attacker, target, rec, at, defense, roll=randomInt){
     levelMul=rules.levelDamageMul(monsterLevel,playerLevel);
   }
   if(missed) return {dmg:0,crit:false,doubleFlip:false,forced,vulnerable:false,missed:true};
-  const doubleFlip=basic && !forced && attacker.classId==='card' && roll(100)<(rec.flipBoost?rules.boostFlip:rules.flipChance);
+  const doubleFlip=basic && !forced && attacker.classId==='card' && roll(100)<(rec.flipBoost?rules.boostFlip:rules.flipChance+5*Math.max(0,M.path(attacker,"doubleFlip")));
   const crit=basic && !forced && !doubleFlip && roll(100)<rules.critChanceFor(playerLevel);
   const vulnerable=at<(target.vulnerableUntil||0);
-  const multiplier=forced?3:doubleFlip?2:crit?rules.crit:1;
+  const multiplier=forced?(rec.power||3):doubleFlip?2:crit?rules.crit:1;
   const raw=(rec.pet ? rec.dmg : rec.dmg*multiplier*(vulnerable ? rules.mark : 1))*levelMul;
   const dmg=rules.mitigate(raw*(at<attacker.ribbonUntil ? .7 : 1),defense);
   return {dmg,crit,doubleFlip,forced,vulnerable};

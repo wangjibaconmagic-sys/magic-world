@@ -40,6 +40,7 @@ run(async()=>{
   equip('wand','wand-heart');await reject(a);equip('robe','hat-star');await reject(a);
   b.move(-14,69);buy(b,'wand-heart');await reject(b);
   assert(!(await inspect(b)).items.some(i=>i.owned));
+  for(const u of [a,b])u.send({type:'squad',op:'mode',mode:'all'});
   a.move(90,45);b.move(90,49);await wait(120);
   b.cast(a.id,Math.PI);
   const hit=await a.take('hit',m=>m.from===b.id);
@@ -78,11 +79,13 @@ run(async()=>{
   equip('robe','robe-lightning');await a.take('gearState');
   const dressed=(await a.take('combat',m=>m.character.robeId==='robe-lightning')).character;
   assert.equal(dressed.hp,baseHp.hp);assert.equal(dressed.maxHp,baseHp.maxHp+100);
-  b=await join('stage',guest);a.move(90,45);b.move(90,49);await wait(150);
+  b=await join('stage',guest);
+  for(const u of [a,b])u.send({type:'squad',op:'mode',mode:'all'});
+  a.move(90,45);b.move(90,49);await wait(150);
   for(const i of items.filter(i=>i.slot==='wand')){
     equip('wand',i.id);await a.take('gearState');a.cast(b.id);
     const cast=await a.take('cast',m=>m.from===a.id);
-    assert.equal(cast.fx,i.fx);assert.equal(cast.until-cast.serverTime,542);
+    assert.equal(cast.fx,i.fx);assert.equal(cast.until-cast.serverTime,R.attackMs(R.classes.card));
     assert.equal(cast.dmg,R.power(R.classes.card,a.character.level,i.atk));
     await b.take('cast',m=>m.castId===cast.castId&&m.fx===i.fx);
     await wait(560);
