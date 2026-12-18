@@ -16,6 +16,11 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **Bicycle 广告牌空白修复**（2026-12-18）：
+  - 城堡旁 Bicycle 珐琅招牌之前只靠 `/bicycle-logo.png` 异步加载后绘制 Slow/失败时会一直空白（用户截图反馈）；
+  - 改为先画文字底图 `BICYCLE / TRUSTED SINCE 1885` 兜底，原图加载成功后覆盖成正式标志，加载失败自动重试 3 次（带 retry 参数）；
+  - 本地浏览器拦截图片验证兜底文字能正常显示；正常加载时显示原 Bicycle 标志不变；
+  - 提交 `a34fec9`，部署 pid 102628，备份 `/opt/magic-world/backups/bicycle-ad-20261218-071858/`；线上 index.html 哈希与本地一致，双域名首页/标志图片均 200。
 - **修复 iOS 17.6.1 / 部分 iPhone 无法打开域名站点**（2026-12-18）：
   - 现象：iPhone 13 Pro（iOS 17.6.1）微信/浏览器都进不了；Caddy 日志只见 HTTP 308 跳转，无后续 HTTPS 请求，判断为 iOS 系统在 TLS 证书校验阶段拒绝；
   - 原因：Let's Encrypt Generation Y 默认 ECDSA 证书链（YE1/YE2 → Root YE → ISRG Root X2 → X1）在部分 iOS/Safari 上不被信任；
