@@ -16,6 +16,10 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **修复 iOS 17.6.1 / 部分 iPhone 无法打开域名站点**（2026-12-18）：
+  - 现象：iPhone 13 Pro（iOS 17.6.1）微信/浏览器都进不了；Caddy 日志只见 HTTP 308 跳转，无后续 HTTPS 请求，判断为 iOS 系统在 TLS 证书校验阶段拒绝；
+  - 原因：Let's Encrypt Generation Y 默认 ECDSA 证书链（YE1/YE2 → Root YE → ISRG Root X2 → X1）在部分 iOS/Safari 上不被信任；
+  - 修复：Caddy 两个站点 `40dashou.baconmagic.cn`、`40dashou.collegemagic.cn` 增加 `tls { key_type rsa2048 }`，清掉旧证书缓存后重启重新签发 RSA 证书链（YR1/YR2 → Root YR → ISRG Root X1，3 证书），两域名 HTTPS 200；备份 `/opt/magic-world/backups/caddy-rsa-20261218-071156/`。
 - **新域名 `40dashou.collegemagic.cn` 已绑定**（2026-12-18，同时修复喷泉外圈贴图）：
   - 线上 Caddy 新增 `40dashou.collegemagic.cn` 站点反代到 127.0.0.1:8000（与旧域名相同日志/压缩），`caddy validate` 通过并 reload，Let's Encrypt 证书自动签发成功（CN=40dashou.collegemagic.cn，有效期至 2027-03-18）；
   - 前端入口判断现在同时识别 `40dashou.baconmagic.cn` 和 `40dashou.collegemagic.cn`，两个域名下不再显示「进入 HTTPS 版」按钮；主入口文案仍指向旧域名，IP 备用入口迁移按钮两边都可用；
