@@ -5144,7 +5144,9 @@ function sendPrecompressed(req,res,raw,gz,br,etag,type,cache){
   else if(/\bgzip\b/.test(ae)){body=gz;enc='gzip';}
   const headers={'Content-Type':type,'Content-Length':body.length,'Cache-Control':cache,'ETag':etag,'Vary':'Accept-Encoding'};
   if(enc)headers['Content-Encoding']=enc;
-  res.writeHead(200,headers);res.end(body);
+  res.writeHead(200,headers);
+  if(req.method==='HEAD'){res.end();return;}
+  res.end(body);
 }
 const server = http.createServer((req, res) => {
   try {
@@ -5255,7 +5257,7 @@ const server = http.createServer((req, res) => {
       return;
     }
     let file = STATIC_FILES[url.pathname];
-    if (!file || req.method !== 'GET') {
+    if (!file || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
       return;
@@ -5307,7 +5309,9 @@ const server = http.createServer((req, res) => {
       else if(/\bgzip\b/.test(ae)){body=zlib.gzipSync(raw,{level:6});enc='gzip';}
       const headers={'Content-Type':type,'Content-Length':body.length,'Cache-Control':cache,'ETag':etag,'Vary':'Accept-Encoding'};
       if(enc)headers['Content-Encoding']=enc;
-      res.writeHead(200,headers);res.end(body);return;
+      res.writeHead(200,headers);
+      if(req.method==='HEAD'){res.end();return;}
+      res.end(body);return;
     }
     res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Cache-Control':cache,'ETag':etag});
     if(req.method==='HEAD')return res.end();
