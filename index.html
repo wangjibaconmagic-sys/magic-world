@@ -3516,6 +3516,15 @@ function mceLogoTexture(){
       ctx.globalCompositeOperation = 'multiply';
       ctx.drawImage(logo,0,-top);
       ctx.globalCompositeOperation = 'source-over';
+    }else{
+      // 标志图加载前/失败时的即时底图，避免广告牌一直空白；图片就绪后会用原图覆盖。
+      ctx.fillStyle = '#1c3f8a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 176px Georgia, "Times New Roman", serif';
+      ctx.fillText('BICYCLE', 400, 215);
+      ctx.font = 'bold 34px Georgia, "Times New Roman", serif';
+      ctx.fillText('TRUSTED SINCE 1885', 400, 346);
     }
     ctx.beginPath();
     for(const [i,{x,y}] of outline.getPoints(24).entries()){
@@ -3533,9 +3542,17 @@ function mceLogoTexture(){
     texture.needsUpdate = true;
   }
   paintPlaque();
-  const logo = new Image();
-  logo.onload = ()=>paintPlaque(logo);
-  logo.src = '/bicycle-logo.png';
+  let logoAttempts = 0;
+  function loadLogo(){
+    const logo = new Image();
+    logo.decoding = 'async';
+    logo.onload = ()=>paintPlaque(logo);
+    logo.onerror = ()=>{
+      if(++logoAttempts < 4) setTimeout(loadLogo, 700 * logoAttempts);
+    };
+    logo.src = '/bicycle-logo.png' + (logoAttempts ? '?retry=' + logoAttempts : '');
+  }
+  loadLogo();
 
   const stone = std(0xc7b9a6);
   for(const x of [-3.65,3.65]){
