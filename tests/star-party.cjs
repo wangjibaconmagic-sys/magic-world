@@ -4,6 +4,7 @@ const {run,join,db,start,stop}=require('./local-world.cjs');
 const DB=require('better-sqlite3'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const wait=require('node:timers/promises').setTimeout;
+const Show=require('../server/birthday');
 const tokens=[randomUUID(),randomUUID(),randomUUID()];
 const load=()=>Promise.all(tokens.map((id,i)=>join(['stage','card','mentalist'][i],id)));
 const star=(p,action,extra={})=>p.send({type:'starParty',action,...extra});
@@ -11,8 +12,8 @@ run(async()=>{
   process.env.MAGIC_BIRTHDAY_PREVIEW='1';
   await start();await load();await stop();
   const data=new DB(db);
-  data.prepare('UPDATE characters SET quest_json=?, x=-64,z=0').run(JSON.stringify({
-    version:2,lines:Object.fromEntries(require('../server/birthday').ids.map(id=>[id,{step:10}]))}));
+  data.prepare('UPDATE characters SET quest_json=?, x=?,z=?').run(JSON.stringify({
+    version:2,lines:Object.fromEntries(Show.ids.map(id=>[id,{step:10}]))}),...Show.stage);
   data.close();await start();
   const [a,b,away]=await load();
   away.move(0,28);
@@ -44,6 +45,6 @@ run(async()=>{
   star(a,'leave');await stop();
   const d=new DB(db);
   const saved=d.prepare('SELECT x,z FROM characters WHERE identity_id=?').get(a.id);d.close();
-  assert.equal(saved.x,-64);assert.equal(saved.z,0);
+  assert.deepEqual([saved.x,saved.z],Show.stage);
   console.log('PASS fire, cooldown, movement, chat, re-entry, disconnect and original world position');
 });

@@ -8,6 +8,7 @@ const WebSocket = require('ws');
 const { randomUUID } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const Database = require('better-sqlite3');
+const [standX,standZ]=require('../combat.js').partyPoint(-78,4);
 
 const URL = process.env.MAGIC_WS_URL || 'ws://127.0.0.1:8180/ws';
 const DB_PATH = process.env.TIGER_TEST_DB || '';
@@ -56,7 +57,7 @@ class Client {
   await buyer.connect(token);
   assert.equal(buyer.gold(), 500, 'seeded 500 gold, got ' + buyer.gold());
   await delay(2400);
-  buyer.send({ type: 'move', x: -78, y: 0, z: 4, rot: 0, moving: false });
+  buyer.send({ type: 'move', x: standX, y: 0, z: standZ, rot: 0, moving: false });
   await delay(250);
 
   buyer.send({ type: 'getTigerVideos' });

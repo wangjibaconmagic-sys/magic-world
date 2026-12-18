@@ -14,9 +14,10 @@ function phase(at,preview=false){
   return at<dates.catchup?'stage':'catchup';
 }
 const wishes=['愿你四十岁，依旧天天有新点子！','愿你的每场演出，都有满堂喝彩！','愿我们每年都能凑齐这一桌！','愿你健康自在，永远玩得尽兴！'];
-const fountain=[-7,2], cloth=[-14,69], magic=[-50,-8], cards=[-5,62], stage=[-64,0];
-const clean=[[-60,7],[-68,-9],[-78,8],[-72,-12],[-58,-6],[-80,10]];
-const mice=[[-80.5,-1.2],[-78.8,-7.6],[-77,-8],[-79,-5],[-74.3,6.5]];
+const {partyPoint,partyStage:stage,partyThief}=require('../combat.js');
+const fountain=[-7,2], cloth=[-14,69], magic=partyPoint(-56,-12), cards=[-5,62];
+const clean=[[-60,7],[-68,-9],[-78,8],[-72,-12],[-58,-6],[-80,10]].map(([x,z])=>partyPoint(x,z));
+const mice=[[-80.5,-1.2],[-78.8,-7.6],[-77,-8],[-79,-5],[-74.3,6.5]].map(([x,z])=>partyPoint(x,z));
 const step=(id,name,desc,target,more={})=>({id,name,desc,target,need:1,radius:target===cloth?7.5:5.5,xp:8,gold:12,...more});
 const battle=(id,name,desc,target,kind,need)=>step(id,name,desc,target,{kind,need,xp:20,gold:30,potions:1});
 const play=(id,name,desc,target,game,need=3)=>step(id,name,desc,target,{game,need,xp:16,gold:24});
@@ -39,12 +40,12 @@ const lines={
     step('accept','接下小樱的餐单','到西边舞台东侧找小樱，领一张免单券。',magic,{potions:2}),
     find('clean','腾出场地','收拾后场四处散落的道具，给客人留位置。',clean,4),
     find('mice','追踪小脚印','沿后场找三只小鼠，请它们交还餐单。',mice,3),
-    battle('thief','抢回餐券','在舞台东面拦住 4 个偷食材的小贼——他们跑得比鸭子还快。',[-43,0],'thief',4),
+    battle('thief','抢回餐券','从庆典入口沿北侧岔路找偷食材的小贼，拦下 4 个。',partyThief,'thief',4),
     find('market','东市赶集','去东南菜市，蔬菜、串肉、蛋糕坯各取一份，全程免费，梅姨老炮小圆都在。',[[120,86],[128,93],[136,99]],3),
     step('icing','写下寿星的名字','在小圆的蛋糕摊上，给糖牌写个大大的「胖虎」——别写错字！',[136,99]),
-    step('deliver','送到后场','把食材带回舞台西侧的供串桌。',[-74.3,3.6]),
-    play('grill','记住朋友的口味','在烤架旁记下大伙的点单顺序，一个字都别记错。',[-76.5,0],'menu'),
-    play('candles','蜡烛的秘密','到蛋糕桌旁，挑出合计 40 点的四张牌。',[-62,5.5],'sum'),
+    step('deliver','送到后场','把食材带回舞台西侧的供串桌。',partyPoint(-74.3,3.6)),
+    play('grill','记住朋友的口味','在烤架旁记下大伙的点单顺序，一个字都别记错。',partyPoint(-76.5,0),'menu'),
+    play('candles','蜡烛的秘密','到蛋糕桌旁，挑出合计 40 点的四张牌。',partyPoint(-62,8.5),'sum'),
     seal('红心落印','回到小樱身边，揭开空盘的盖子，让蛋糕现身。',magic),
   ]},
   sideDress:{name:'鸽子的返场',suit:'♣',story:'今晚的搭档临时飞走了。把白鸽带回聚光灯下，和它排一段只演一次的返场。',steps:[
@@ -56,7 +57,7 @@ const lines={
     play('rhythm','花切排练','找奥莱街小满，记住亮出的花色再逐个打出。',cards,'memory'),
     step('coin','硬币变鸽粮','去街对面找阿洛，借一枚硬币变出鸽粮。',[5,62]),
     battle('rehearsal','最后一次试飞','回到剧场，收服 3 只捣蛋鸽。',[-30,58],'dove',3),
-    play('duet','镜像双人舞','到舞台东南侧找大熊，反向复现花色。',[-50,8],'reverse'),
+    play('duet','镜像双人舞','到舞台东南侧找大熊，反向复现花色。',partyPoint(-56,12),'reverse'),
     seal('梅花落印','到舞台中央，张开双手，让鸽子飞向观众。',stage),
   ]},
   sideBox:{name:'给未来的信',suit:'♦',story:'领位员把礼物装错了箱。找回四十岁这一封，留一句明年还能兑现的祝福。',steps:[
@@ -69,7 +70,7 @@ const lines={
     play('decipher','藏在信里的数字','回奥莱街找小满，从牌阵中拼出 40。',cards,'sum'),
     step('promise','写给胖虎','在喷泉南岸选一句祝福，落款会出现在全场的贺卡上。',[0,7],{choice:true}),
     play('post','最后的暗号','到西舞台找小樱，按原顺序复现花色，封住信口。',magic,'memory'),
-    seal('方块落印','到蛋糕桌旁把信藏在盘底，等大家一起揭晓。',[-62,5.5]),
+    seal('方块落印','到蛋糕桌旁把信藏在盘底，等大家一起揭晓。',partyPoint(-62,8.5)),
   ]},
 };
 const ids=Object.keys(lines);

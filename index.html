@@ -1188,10 +1188,10 @@ body.inHall.inManchester #door,body.inHall.inManchester #npcTalkBtn{display:none
 
 <!--shared:actions--><link rel="stylesheet" href="/veil.css?v=37">
 <script src="/veil-core.js?v=37"></script>
-<script src="/combat.js?v=37"></script>
+<script src="/combat.js?v=39-regions"></script>
 <script src="/sounds.js?v=18"></script>
 <script type="importmap">
-{ "imports": { "three": "/three.module.js" } }
+{ "imports": { "three": "/three.module.js", "/art.js?v=5-daxing": "/art.js?v=6-regions" } }
 </script>
 
 <script type="module">
@@ -1210,7 +1210,7 @@ import {starParty,prepareStars} from '/star-party.js?v=17';
 import {cardView} from '/flying-card.js?v=4';
 import {fashionPanel} from '/fashion-ui.js?v=2';
 import {dress,wardrobe,performer} from '/wardrobe.js?v=12-quality';
-import {decorate, batchScenery, buildWorldChunks, refreshWorldChunks, makeWorldLod, robePrint, cardPrint, spellShapes, makeHall, makeCar,makeAmbulance,birthdayHost,costume,statueStone,femaleAdorn,maleAdorn,makeRabbitCreature,makeDoveCreature,makeCrateCreature,makeRatCreature,makeWeddingHostCreature,makeNurseCreature,makeFoxCreature,makeCatCreature,makeDogCreature,makeSunzhengCreature,makeShillCreature,makeWangZheCreature,makeHongTaoQiCreature,makeTeddyBear,makeDaxingCreature} from '/art.js?v=5-daxing';
+import {decorate, batchScenery, buildWorldChunks, refreshWorldChunks, makeWorldLod, robePrint, cardPrint, spellShapes, makeHall, makeCar,makeAmbulance,birthdayHost,costume,statueStone,femaleAdorn,maleAdorn,makeRabbitCreature,makeDoveCreature,makeCrateCreature,makeRatCreature,makeWeddingHostCreature,makeNurseCreature,makeFoxCreature,makeCatCreature,makeDogCreature,makeSunzhengCreature,makeShillCreature,makeWangZheCreature,makeHongTaoQiCreature,makeTeddyBear,makeDaxingCreature} from '/art.js?v=6-regions';
 
 window.__diag&&window.__diag('imports-ok');
 /* 入口策略（方案 A）：域名 HTTPS 为主入口，IP HTTP 为备用入口。
@@ -1282,7 +1282,25 @@ const arc=arcana(scene);
 scene.background = new THREE.Color(0x241547);
 scene.fog = new THREE.Fog(0x594579, 85, 330);
 
-const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, qualitySelect.value==='high'?420:300);
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, 800);
+const {partyOffset,partyPoint,partyStage,partyThief,qingdaoPoint,qingdaoCenter}=globalThis.MagicCombat;
+const [stageX,stageZ]=partyStage;
+const [tigerHomeX,tigerHomeZ]=partyPoint(-60,0);
+const [dragonX,dragonZ]=partyPoint(-79.5,2.2);
+const [meiX,meiZ]=qingdaoPoint(-94.6,30.2);
+const [tapX,tapZ]=qingdaoPoint(-82.5,26);
+const celebration=new THREE.Group();
+celebration.position.set(partyOffset[0],0,partyOffset[1]);
+scene.add(celebration);
+const airportGround=new THREE.Group();
+scene.add(airportGround);
+const regionSigns=[];
+const partyRoads=[[-82,0,-108,-12,7],[-108,-12,-119,-28,7],[-119,-28,-121,-28,7],
+  [-108,-12,-108,-36,4.5],[-108,-36,partyThief[0],partyThief[1]+3,4.5],
+  [-114,-21,-124,-9,4],[-124,-9,-149.8,-9,4],[-156,-3,-165,-3,4]];
+function partyObstacle(x,z,r,h){
+  return addObstacle(...partyPoint(x,z),r,h);
+}
 
 /* ---------- 工具 ---------- */
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
@@ -1373,7 +1391,7 @@ const trackBackdrop={props:[]};
 /* ---------- 浮岛地面 ---------- */
 const WORLD_R = 360;
 {
-  const grass=decorate(scene,mulberry32(47));
+  const grass=decorate(scene,mulberry32(47),celebration);
   const island = new THREE.Mesh(
     new THREE.CylinderGeometry(WORLD_R, 176, 7, 96),
     [ std(0x5b4a68), new THREE.MeshLambertMaterial({map:grass}), std(0x4a3a58) ]
@@ -1567,7 +1585,7 @@ function freeSpot(minR){
     if(Math.abs(x) < 11 && z > -70 && z < 70) continue;      // 避开南北主小径
     if(Math.abs(x)<54 && z>-52 && z<-12) continue;           // 避开北部活动区
     if(x>31&&x<53&&z<-56&&z>-72)continue;                    // 避开停车场
-    if(x<-7&&x>-84&&Math.abs(z)<12)continue;                 // 避开庆典小径
+    if(partyRoads.some(road=>segDist(x,z,...road.slice(0,4))<6)) continue;
     if(Math.hypot(x-40, z-24) < 10) continue;                // 避开池塘
     if(Math.hypot(x-125, z+125) < 44) continue;               // 避开东北边角祭坛与洼地环坡
     if(Math.abs(x)<32 && z<-44) continue;                     // 避开城堡山丘
@@ -2540,7 +2558,11 @@ function nearShop(){
 /* ---------- 首都机场：T3 航站楼 + 双跑道 + P3 停车楼 + 自主起降客机 ---------- */
 const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
 {
-  const g = new THREE.Group(); g.position.set(AIRPORT.x, 0, AIRPORT.z); scene.add(g);
+  const g = new THREE.Group(); g.position.set(AIRPORT.x, 0, AIRPORT.z); airportGround.add(g);
+  const aircraft=new THREE.Group();
+  aircraft.userData.skipGroundChunks=true;
+  aircraft.position.copy(g.position);
+  scene.add(aircraft);
 
   // 把若干纯色网格烘焙成一个带顶点色的网格（合批，减少绘制调用）
   function bakeColored(root, opts = {}, filter = null) {
@@ -2842,7 +2864,11 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
   addObstacle(AIRPORT.x+118, AIRPORT.z-110.5, 0.45, 3);
 
   // ---- 异步资产（延迟到玩家靠近机场才加载） ----
-  const fleet = [];
+  const PLANES = [
+    { file:'c919', gate:-50, cruiseY:72, speed:40, wait:12, parkFor:120, size:1 },
+    { file:'a320', gate:0, cruiseY:78, speed:42, wait:95, parkFor:120, size:.96 },
+    { file:'b787', gate:50, cruiseY:88, speed:48, wait:190, parkFor:120, size:1.42 },
+  ];
   let loading = false, loaded = false, departCooldown = 0;
   const GATE_Z = -98.5;
   const RW1 = { x0: -105, z: -126, liftX: 45 };   // 起飞跑道：西端进，向东起飞
@@ -2854,6 +2880,31 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
   const AP_TURN_R = 35, AP_TURN_CZ = -113;
   const AP_ARC = Math.PI / 2 * AP_TURN_R;
   const AP_LEN = 113 + AP_ARC + 5;
+  // Distant flights don't need any airport GLBs.
+  const fleet=PLANES.map(conf=>{
+    const shape=new THREE.Group();
+    const white=new THREE.MeshBasicMaterial({color:0xf4eee4});
+    const blue=new THREE.MeshBasicMaterial({color:0x49669c});
+    const fuselage=new THREE.Mesh(new THREE.CapsuleGeometry(.68,10,3,7),white);
+    fuselage.rotation.x=Math.PI/2;
+    shape.add(fuselage,new THREE.Mesh(new THREE.BoxGeometry(11,.15,2.3),white));
+    const tail=new THREE.Mesh(new THREE.BoxGeometry(4,.17,1.4),white);
+    tail.position.z=-4.5;
+    shape.add(tail);
+    const fin=new THREE.Mesh(new THREE.BoxGeometry(.15,1.9,1.65),blue);
+    fin.position.set(0,1,-4.5);
+    shape.add(fin);
+    const proxy=bakeColored(shape,{basic:true});
+    proxy.material.fog=false;
+    proxy.scale.setScalar(conf.size);
+    const holder=new THREE.Group();
+    holder.rotation.order='YXZ';
+    holder.position.set(conf.gate,.14,GATE_Z);
+    holder.visible=false;
+    holder.add(proxy);
+    aircraft.add(holder);
+    return {holder,proxy,model:null,conf,state:'parked',t:0,wait:conf.wait,x:conf.gate,z:GATE_Z,y:.14,rot:0,speed:0};
+  });
   const lerp = (a, b, k) => a + (b - a) * k;
   const angleDelta = (a, b) => {
     let d = (b - a) % (Math.PI * 2);
@@ -2910,11 +2961,6 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
       const { GLTFLoader } = await import('/vendor/three/examples/jsm/loaders/GLTFLoader.js');
       const loader = new GLTFLoader();
 
-      const PLANES = [
-        { file: 'c919', gate: -50, cruiseY: 72, speed: 40, wait: 12, parkFor: 120 },
-        { file: 'a320', gate: 0, cruiseY: 78, speed: 42, wait: 95, parkFor: 120 },
-        { file: 'b787', gate: 50, cruiseY: 88, speed: 48, wait: 190, parkFor: 120 },
-      ];
       const CAR_MODELS = [
         { kind: 'sedan', len: 4.70, tints: [0xffffff, 0xe8edf5, 0xd7e2f2, 0xf0e6d8] },
         { kind: 'hatch', len: 4.10, tints: [0xffffff, 0xf2f2f2, 0xe2e8f0, 0xf5e6e0] },
@@ -2922,14 +2968,8 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
         { kind: 'van', len: 5.05, tints: [0xffffff, 0xfff2e6] },
         { kind: 'pickup', len: 5.30, tints: [0xffffff, 0xf5e8dc] },
       ];
-      // 航站楼、5 款真车、3 架客机并行加载
-      const [term, carGltfs, planeGltfs] = await Promise.all([
-        loader.loadAsync('/airport/terminal-real.glb').catch(() => null),
-        Promise.all(CAR_MODELS.map(c => loader.loadAsync(`/airport/car-${c.kind}.glb`).catch(() => null))),
-        Promise.all(PLANES.map(p => loader.loadAsync(`/airport/plane-${p.file}.glb`).catch(() => null))),
-      ]);
-
       // 航站楼：实体合 1 网格 + 窗灯/航标合 1 发光网格
+      const term=await loader.loadAsync('/airport/terminal-real.glb').catch(()=>null);
       if (term) {
         const isGlow = o => /lit|glow|beacon/i.test(String(o.material?.name || '') + ' ' + String(o.name || ''));
         const merged = bakeColored(term.scene, { roughness: .52, metalness: .12, shadow: true, receive: true }, o => !isGlow(o));
@@ -2948,6 +2988,7 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
       slots.forEach((slot, i) => byKind.get(CAR_MODELS[i % CAR_MODELS.length].kind).push(slot));
       const dummy = new THREE.Object3D();
       const tmpColor = new THREE.Color();
+      const carGltfs=await Promise.all(CAR_MODELS.map(c=>loader.loadAsync(`/airport/car-${c.kind}.glb`).catch(()=>null)));
       CAR_MODELS.forEach((c, ci) => {
         const list = byKind.get(c.kind);
         const gltf = carGltfs[ci];
@@ -2976,22 +3017,23 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
       });
 
       // 三架客机：每架合批成“机身 1 + 起落架 1 + 窗灯/航灯 1”，起落架可收起
-      PLANES.forEach((conf, ci) => {
-        const gltf = planeGltfs[ci];
+      const planeGltfs=await Promise.all(PLANES.map(p=>loader.loadAsync(`/airport/plane-${p.file}.glb`).catch(()=>null)));
+      planeGltfs.forEach((gltf, ci) => {
         if (!gltf) return;
         const isGear = o => String(o.name || '').toLowerCase().includes('gear');
         const isGlow = o => /lit|glow|beacon|nav/i.test(String(o.material?.name || '') + ' ' + String(o.name || ''));
         const body = bakeColored(gltf.scene, { roughness: .42, metalness: .30, shadow: true, receive: true }, o => !isGear(o) && !isGlow(o));
         const gear = bakeColored(gltf.scene, { roughness: .5, metalness: .35, shadow: true }, o => isGear(o) && !isGlow(o));
         const glow = bakeColored(gltf.scene, { basic: true, toneMapped: false }, o => isGlow(o) && !isGear(o));
-        const holder = new THREE.Group();
-        holder.rotation.order = 'YXZ';
-        if (body) holder.add(body);
-        if (gear) holder.add(gear);
-        if (glow) { holder.add(glow); (scene.userData.dayGlowMats ||= []).push(glow.material); }
-        g.add(holder);
-        holder.position.set(conf.gate, .14, GATE_Z);
-        fleet.push({ holder, conf, gear, state: 'parked', t: 0, wait: conf.wait, x: conf.gate, z: GATE_Z, y: .14, rot: 0, speed: 0 });
+        if(!body)return;
+        const pl=fleet[ci], model=new THREE.Group();
+        model.visible=false;
+        model.add(body);
+        if (gear) model.add(gear);
+        if (glow) { model.add(glow); (scene.userData.dayGlowMats ||= []).push(glow.material); }
+        pl.model=model;
+        pl.gear=gear;
+        pl.holder.add(model);
       });
       loaded = true;
     } catch (e) {
@@ -3001,13 +3043,15 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
 
   window.__airportMaybeLoad = (px, pz) => {
     if (loading || loaded) return;
-    const dx = px - AIRPORT.x, dz = pz - (AIRPORT.z + 30);
-    if (dx * dx + dz * dz < 150 * 150) initAirportModels();
+    if(Math.abs(px-AIRPORT.x)<150&&pz<-84) initAirportModels();
   };
 
-  window.__airportTick = (dt) => {
+  window.__airportTick = (dt,px,pz) => {
     if (departCooldown > 0) departCooldown = Math.max(0, departCooldown - dt);
-    if (performance.now() > departureBoard.nextAt) { departureBoard.nextAt = performance.now() + 700; drawDepartureBoard(); }
+    if (airportGround.visible && performance.now() > departureBoard.nextAt) {
+      departureBoard.nextAt = performance.now() + 700;
+      drawDepartureBoard();
+    }
     for (const pl of fleet) {
       const conf = pl.conf;
       pl.t += dt;
@@ -3123,6 +3167,11 @@ const AIRPORT = { x: 0, z: -190, runwayZ: -316, runwayZ2: -338, rwLen: 220 };
           setPose(pl, conf.gate, GATE_Z, .14, 0, 0, 0);
         }
       }
+      const airborne=pl.y>.5;
+      pl.holder.visible=airborne||airportGround.visible;
+      const detailed=!!pl.model&&airportGround.visible&&Math.hypot(px-AIRPORT.x-pl.x,pz-AIRPORT.z-pl.z)<105;
+      pl.proxy.visible=!detailed;
+      if(pl.model)pl.model.visible=detailed;
       if (pl.gear) {
         if (pl.state === 'climb' || pl.state === 'circuit') pl.gear.visible = pl.state === 'climb' && pl.y < 4;
         else if (pl.state === 'approach') pl.gear.visible = pl.y < 30;
@@ -3376,9 +3425,13 @@ function mceLogoTexture(){
     }
     if(ng!==geo) ng.dispose();
   }
-  const faceBuf={pos:[],nor:[],uv:[]}, frameBuf={pos:[],nor:[],col:[]};
+  const boardsByArea=new Map();
   const darkFrame=new THREE.Color(0x2b2138), darkPole=new THREE.Color(0x34303f), gold=new THREE.Color(0xd9ab4f);
   function billboard(x,z,ry,idx=0){
+    const cx=Math.floor(x/48)*48+24, cz=Math.floor(z/48)*48+24;
+    const key=`${cx}:${cz}`;
+    if(!boardsByArea.has(key))boardsByArea.set(key,{cx,cz,face:{pos:[],nor:[],uv:[]},frame:{pos:[],nor:[],col:[]}});
+    const {face:faceBuf,frame:frameBuf}=boardsByArea.get(key);
     const col=((idx%16)+16)%16%4, row=(((idx%16)+16)%16/4)|0;
     const pg=new THREE.PlaneGeometry(3.5,1.75);
     const uv=pg.attributes.uv;
@@ -3405,7 +3458,7 @@ function mceLogoTexture(){
   // 原有位置全部改成大寿广告，并新增环路/放射路/首都机场周边
   const boards=[
     [-13.5,45.5,0,0],[13.5,45.5,0,1],[5,-24,-Math.PI/2,2],[32,5,-Math.PI/2,3],[-32,5,Math.PI,4],
-    [-84,10,Math.PI/2,5],[-100,25,-0.9,6],[88,98,-0.7,7],[84,58,-0.7,8],[-44,118,0.15,9],
+    [...partyPoint(-84,10),Math.PI/2,5],[...qingdaoPoint(-100,25),-0.9,6],[88,98,-0.7,7],[84,58,-0.7,8],[-44,118,0.15,9],
     [-145,24,-1.1,10],[-148,-86,0.9,11],[70,-70,0.9,12],[122,-40,1.2,13],[-58,134,0.3,14],
     // 新增：环路/外围
     [70,110,0.6,0],[152,60,-0.9,1],[150,-40,-1.2,2],[-165,75,0.8,3],[-25,170,0.1,4],
@@ -3415,19 +3468,25 @@ function mceLogoTexture(){
     [-150,-40,0.4,15],[60,-85,-0.9,0],[-60,-88,0.9,1],
   ];
   boards.forEach(([x,z,ry,idx])=>billboard(x,z,ry,idx));
-  const faceGeo=new THREE.BufferGeometry();
-  faceGeo.setAttribute('position',new THREE.Float32BufferAttribute(faceBuf.pos,3));
-  faceGeo.setAttribute('normal',new THREE.Float32BufferAttribute(faceBuf.nor,3));
-  faceGeo.setAttribute('uv',new THREE.Float32BufferAttribute(faceBuf.uv,2));
-  const faceMesh=new THREE.Mesh(faceGeo,new THREE.MeshBasicMaterial({map:atlasTex,toneMapped:false,side:THREE.DoubleSide}));
-  faceMesh.frustumCulled=false; scene.add(faceMesh);
-  const frameGeo=new THREE.BufferGeometry();
-  frameGeo.setAttribute('position',new THREE.Float32BufferAttribute(frameBuf.pos,3));
-  frameGeo.setAttribute('normal',new THREE.Float32BufferAttribute(frameBuf.nor,3));
-  frameGeo.setAttribute('color',new THREE.Float32BufferAttribute(frameBuf.col,3));
-  const frameMesh=new THREE.Mesh(frameGeo,new THREE.MeshLambertMaterial({vertexColors:true}));
-  frameMesh.frustumCulled=false; scene.add(frameMesh);
-  const bbClone=new THREE.Group(); bbClone.add(faceMesh.clone(),frameMesh.clone()); trackBackdrop.props.push(bbClone);
+  const faceMaterial=new THREE.MeshBasicMaterial({map:atlasTex,toneMapped:false,side:THREE.DoubleSide});
+  const frameMaterial=new THREE.MeshLambertMaterial({vertexColors:true});
+  for(const {cx,cz,face,frame} of boardsByArea.values()){
+    const batch=new THREE.Group();
+    batch.position.set(cx,0,cz);
+    batch.userData.skipGroundChunks=true;
+    for(const [data,material] of [[face,faceMaterial],[frame,frameMaterial]]){
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(data.pos,3));
+      geo.setAttribute('normal',new THREE.Float32BufferAttribute(data.nor,3));
+      if(data.uv)geo.setAttribute('uv',new THREE.Float32BufferAttribute(data.uv,2));
+      if(data.col)geo.setAttribute('color',new THREE.Float32BufferAttribute(data.col,3));
+      geo.translate(-cx,0,-cz);
+      batch.add(new THREE.Mesh(geo,material));
+    }
+    scene.add(batch);
+    regionSigns.push([batch,58]);
+    trackBackdrop.props.push(batch.clone());
+  }
 
   // 灯杆生日竖幅（一张图集 + 一个网格）
   const banCv=document.createElement('canvas'); banCv.width=512; banCv.height=384;
@@ -3584,9 +3643,9 @@ function mceLogoTexture(){
 }
 
 
-addObstacle(-64,4.7,2.2);addObstacle(-64,-4.7,1.5);
-const tigerObstacle=addObstacle(-60,0,.98);
-for(const z of [-6,-3,0,3,6])addObstacle(-70,z,1.45);
+partyObstacle(-64,4.7,2.2);partyObstacle(-64,-4.7,1.5);
+const tigerObstacle=partyObstacle(-60,0,.98);
+for(const z of [-6,-3,0,3,6])partyObstacle(-70,z,1.45);
 const treePalettes = [0x3f8f5a, 0x2f7d5b, 0xd98bb5, 0x7a5fd0, 0x4aa06a];
 for(let i=0;i<26;i++){ const s = freeSpot(9); if(s) tree(s.x, s.z, 0.65+rand()*0.55, treePalettes[i%treePalettes.length]); }
 for(let i=0;i<14;i++){ const s = freeSpot(9); if(s) mushroom(s.x, s.z, 0.7+rand()*0.9, i%2?0x53e0ff:0xc48cff, i<2); }
@@ -3662,7 +3721,7 @@ lantern(-6.8, -12, true); lantern(6.8, -26, true); lantern(-6.8, -40, false); la
   {
     const n = 260, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
     const cols = [new THREE.Color(0xff8fb3), new THREE.Color(0xffd76a), new THREE.Color(0xffffff), new THREE.Color(0xb79cff), new THREE.Color(0x7ee0d2)];
-    const flowerClusters=[[0,28,17],[-64,0,16],[4,60,30],[-90,25,11],[0,-58,15]];
+    const flowerClusters=[[0,28,17],[stageX,stageZ,16],[4,60,30],[qingdaoCenter[0],qingdaoCenter[1],11],[0,-58,15]];
     let made = 0;
     for (let i = 0; i < 2400 && made < n; i++) {
       const [cx,cz,cr]=flowerClusters[i%flowerClusters.length];
@@ -3672,7 +3731,8 @@ lantern(-6.8, -12, true); lantern(6.8, -26, true); lantern(-6.8, -40, false); la
       if (Math.abs(x) < 3.4 || Math.abs(z) < 3.4) continue;
       if (Math.abs(x) < 32 && z < -44) continue;
       if (Math.hypot(x - 125, z + 125) < 43) continue;
-      if (Math.hypot(x + 64, z) < 15) continue;
+      if (Math.hypot(x - stageX, z - stageZ) < 15) continue;
+      if (Math.hypot(x - qingdaoCenter[0], z - qingdaoCenter[1]) < 12) continue;
       if (inTheaterFootprint(x,z,2)) continue;
       if (inFactoryFootprint(x,z,2)) continue;
       if (x > 28 && x < 70 && Math.abs(z) < 10) continue;
@@ -4288,22 +4348,30 @@ for(let i=0;i<6;i++){
 // 只收录静态地图，避免碰到任务显隐、玩家、特效及室内场景。
 const worldParts=[...scene.children];
 /* ---------- 萤火虫 ---------- */
-let fireflies, fireflyBase;
+const fireflies=[];
+const fireflyMaterial=new THREE.PointsMaterial({map:glowTex,color:0xffedb0,size:.55,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending});
 {
-  // 萤火虫只留在景点周围（喷泉、城堡前、庆典、青岛广场、祭坛、草甸、农场、市场、机场），不再全岛乱撒
-  const scenic=[[0,28,16],[0,-58,14],[-64,0,16],[-90,25,11],[125,-125,18],[-150,48,16],[-20,150,18],[128,92,18],[0,-140,22],[4,60,26]];
-  const n = 180; fireflyBase = new Float32Array(n*4); // x,y,z,phase
-  const pos = new Float32Array(n*3);
-  for(let i=0;i<n;i++){
-    const [cx,cz,cr]=scenic[i%scenic.length];
-    const a = rand()*Math.PI*2, r = Math.sqrt(rand())*cr;
-    fireflyBase[i*4]=cx+Math.cos(a)*r; fireflyBase[i*4+1]=0.6+rand()*4.0; fireflyBase[i*4+2]=cz+Math.sin(a)*r; fireflyBase[i*4+3]=rand()*Math.PI*2;
-    pos[i*3]=fireflyBase[i*4]; pos[i*3+1]=fireflyBase[i*4+1]; pos[i*3+2]=fireflyBase[i*4+2];
+  const scenic=[[0,28,16],[0,-58,14],[...partyStage,16,celebration],[...qingdaoCenter,11,celebration],
+    [125,-125,18],[-150,48,16],[-20,150,18],[128,92,18],[0,-140,22,airportGround],[4,60,26]];
+  for(const [x,z,radius,region] of scenic){
+    const n=18, base=new Float32Array(n*4), pos=new Float32Array(n*3);
+    for(let i=0;i<n;i++){
+      const angle=rand()*Math.PI*2, r=Math.sqrt(rand())*radius;
+      base[i*4]=pos[i*3]=Math.cos(angle)*r;
+      base[i*4+1]=pos[i*3+1]=.6+rand()*4;
+      base[i*4+2]=pos[i*3+2]=Math.sin(angle)*r;
+      base[i*4+3]=rand()*Math.PI*2;
+    }
+    const geo=new THREE.BufferGeometry();
+    const positions=new THREE.BufferAttribute(pos,3);
+    geo.setAttribute('position',positions);
+    geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,2.6,0),radius+4);
+    const points=new THREE.Points(geo,fireflyMaterial);
+    points.position.set(x,0,z);
+    points.visible=false;
+    scene.add(points);
+    fireflies.push({points,positions,base,region});
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
-  fireflies = new THREE.Points(geo, new THREE.PointsMaterial({ map:glowTex, color:0xffedb0, size:0.55, transparent:true, opacity:0.9, depthWrite:false, blending:THREE.AdditiveBlending }));
-  scene.add(fireflies);
 }
 
 const outside=new THREE.Group();
@@ -4335,15 +4403,15 @@ function makeCarLampMesh(len,wid){
 let blimp=null;
 {
   const g=new THREE.Group();
-  const body=new THREE.Mesh(new THREE.SphereGeometry(1,20,14),new THREE.MeshStandardMaterial({color:0xe9dcc0,roughness:.55,metalness:.12}));
+  const body=new THREE.Mesh(new THREE.SphereGeometry(1,20,14),new THREE.MeshStandardMaterial({color:0xe9dcc0,roughness:.55,metalness:.12,fog:false}));
   body.scale.set(7,5,16); g.add(body);
-  const red=new THREE.MeshStandardMaterial({color:0x9c2436,roughness:.5,metalness:.15});
+  const red=new THREE.MeshStandardMaterial({color:0x9c2436,roughness:.5,metalness:.15,fog:false});
   for(const sx of [-1,1]){
     const fin=new THREE.Mesh(new THREE.BoxGeometry(.35,4.6,5.2),red);
     fin.position.set(sx*4.5,0,-13.4); fin.rotation.z=sx*.35; g.add(fin);
   }
   const topFin=new THREE.Mesh(new THREE.BoxGeometry(5.2,.35,5.6),red); topFin.position.set(0,4.2,-13.4); g.add(topFin);
-  const cabin=new THREE.Mesh(new THREE.BoxGeometry(3.4,1.6,7.2),new THREE.MeshStandardMaterial({color:0x2b2941,roughness:.5,metalness:.3}));
+  const cabin=new THREE.Mesh(new THREE.BoxGeometry(3.4,1.6,7.2),new THREE.MeshStandardMaterial({color:0x2b2941,roughness:.5,metalness:.3,fog:false}));
   cabin.position.set(0,-5.1,1.2); g.add(cabin);
   const bc=document.createElement('canvas'); bc.width=1024; bc.height=256;
   const cg=bc.getContext('2d');
@@ -4353,9 +4421,10 @@ let blimp=null;
   cg.font='bold 122px system-ui, sans-serif'; cg.fillText('Fat Tiger 40!',512,112);
   cg.font='bold 44px system-ui, sans-serif'; cg.fillStyle='#ffd0a0'; cg.fillText('胖虎四十大寿 · 12.18',512,200);
   const btex=new THREE.CanvasTexture(bc); btex.colorSpace=THREE.SRGBColorSpace;
-  const bmat=new THREE.MeshBasicMaterial({map:btex,toneMapped:false,side:THREE.DoubleSide});
+  const bmat=new THREE.MeshBasicMaterial({map:btex,toneMapped:false,side:THREE.DoubleSide,fog:false});
   for(const sx of [-1,1]){
     const banner=new THREE.Mesh(new THREE.PlaneGeometry(22,5.5),bmat);
+    banner.userData.closeDetail=true;
     banner.position.set(sx*7.15,0.1,0); banner.rotation.y=sx*Math.PI/2; g.add(banner);
   }
   g.position.set(0,104,-68);
@@ -4386,7 +4455,7 @@ for(const [id,kind,name,x,z,color,rot] of [
 for(const [kind,x,z,rot,col] of [['sedan',56,-149,0,0x8a94a6],['hatch',80,-149,0,0xb5324c],['suv',62,-117.5,Math.PI,0x3a6ea6],['pickup',84,-117.5,Math.PI,0x6d7a52]]){
   const v=makeCar(kind,{color:col});
   v.car.position.set(x,0,z); v.car.rotation.y=rot;
-  outside.add(v.car);
+  airportGround.add(v.car);
   addObstacle(x,z,1.5,3.5);
 }
 // 用 CC0 真实车型替换旧代码车身（失败保留旧车）；按车长真实比例缩放
@@ -4444,6 +4513,7 @@ const wish=document.getElementById('wish');
 const snack=document.getElementById('snack');
 snack.onclick=()=>Multiplayer.sendEvent({type:'eat'});
 const birthday=birthdayHost();
+birthday.host.position.set(tigerHomeX,.31,tigerHomeZ);
 outside.add(birthday.host);
 const tigerApron=new THREE.Mesh(new THREE.PlaneGeometry(.92,1.04),new THREE.MeshStandardMaterial({
   color:0x8d3542,roughness:.95,side:THREE.DoubleSide,
@@ -4511,11 +4581,11 @@ const snackPlates=[];
     spinners.push({obj:smoke,speed:0,baseY:2.3+i*.8,bob:.55,phase:i*1.7});
   }
   grill.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
-  outside.add(grill); worldParts.push(grill);
-  addObstacle(-76.5,0,1.35);
+  celebration.add(grill);
+  partyObstacle(-76.5,0,1.35);
 
   /* ===== 大红鲤鱼后台：长桌、折椅、服装架、箱子、化妆镜、灯串 ===== */
-  const backstage=new THREE.Group(); outside.add(backstage); worldParts.push(backstage);
+  const backstage=new THREE.Group(); celebration.add(backstage);
   const woodMat=std(0x8a6a45), darkWood=std(0x5d4630), clothRed=std(0x932641);
   const rug=new THREE.Mesh(new THREE.CircleGeometry(4.6,28),std(0x6d2436));
   rug.rotation.x=-Math.PI/2; rug.position.set(-77.8,.035,-1); rug.scale.set(1.3,1,1); rug.receiveShadow=true; backstage.add(rug);
@@ -4534,7 +4604,7 @@ const snackPlates=[];
   for(let i=0;i<3;i++) bgCyl(.09,.11,.42,std(0x2e7d5b),-.8+i*.35,1.2,-.2,longTable);
   for(let i=0;i<3;i++) bgCyl(.07,.06,.12,std(0xf2ead8),.5+i*.3,1.05,.25,longTable);
   for(let i=0;i<3;i++) bgCyl(.3,.24,.05,std(0xf2ead8),-.6+i*.45,1.02,.32,longTable);
-  addObstacle(-79,-5,1.8);
+  partyObstacle(-79,-5,1.8);
   // 折椅
   function chair(x,z,ry){
     const ch=new THREE.Group(); ch.position.set(x,0,z); ch.rotation.y=ry; backstage.add(ch);
@@ -4554,7 +4624,7 @@ const snackPlates=[];
   bgBox(2.4,.07,.5,woodMat,0,2.28,0,rack);
   bgCyl(.3,.3,.05,std(0x241a33),-.7,2.35,0,rack); bgCyl(.2,.22,.3,std(0x241a33),-.7,2.52,0,rack);
   bgCyl(.3,.3,.05,std(0x932641),.7,2.35,0,rack); bgCyl(.2,.22,.3,std(0x932641),.7,2.52,0,rack);
-  addObstacle(-80,5.5,1.5);
+  partyObstacle(-80,5.5,1.5);
   // 箱子与酒桶
   const crate1=bgBox(.95,.95,.95,std(0x9a7a52),-80.5,.48,-1.2); crate1.rotation.y=.4;
   const crate2=bgBox(.7,.7,.7,std(0x8a6a45),-80.3,1.32,-1.1); crate2.rotation.y=-.2;
@@ -4563,7 +4633,7 @@ const snackPlates=[];
     const band=new THREE.Mesh(new THREE.TorusGeometry(.48,.03,6,18),std(0x3c3848));
     band.rotation.x=Math.PI/2; band.position.set(-78.8,y,-7.6); backstage.add(band);
   }
-  addObstacle(-80.3,-1.2,1.4); addObstacle(-78.8,-7.6,.8);
+  partyObstacle(-80.3,-1.2,1.4); partyObstacle(-78.8,-7.6,.8);
   // 化妆镜台（北侧）：镜面带一圈小灯泡
   const dresser=new THREE.Group(); dresser.position.set(-77,0,-8); dresser.rotation.y=Math.PI/2; backstage.add(dresser);
   bgBox(1.7,.08,.7,woodMat,0,.82,0,dresser);
@@ -4577,7 +4647,7 @@ const snackPlates=[];
     b.position.set(-.55+i*.275,2.68,-.12); dresser.add(b);
   }
   bgCyl(.16,.13,.3,std(0x932641),-.4,1.02,.1,dresser);
-  addObstacle(-77,-8,1.3);
+  partyObstacle(-77,-8,1.3);
   // 灯串：两根杆之间垂下一串小灯泡
   for(const z of [-8.5,8.5]) bgCyl(.06,.08,3.1,darkWood,-79.5,1.55,z);
   for(let i=0;i<=10;i++){
@@ -4586,7 +4656,7 @@ const snackPlates=[];
     bulb.position.set(-79.5,3.02-Math.sin(t*Math.PI)*.65,-8.5+t*17);
     backstage.add(bulb);
   }
-  addObstacle(-79.5,-8.5,.6); addObstacle(-79.5,8.5,.6);
+  partyObstacle(-79.5,-8.5,.6); partyObstacle(-79.5,8.5,.6);
   // 供串桌：5 个盘子，有几串烤好了就亮几串
   const serve=new THREE.Group(); serve.position.set(-74.3,0,3.6); serve.rotation.y=.15; backstage.add(serve);
   bgBox(3.4,.08,1.05,woodMat,0,.95,0,serve);
@@ -4601,13 +4671,16 @@ const snackPlates=[];
     for(let j=0;j<3;j++) bgBox(.11,.09,.12,std(0xb85a2b),0,.08,-.14+j*.14,plate);
     snackPlates.push(plate);
   }
-  addObstacle(-74.3,3.6,1.9);
+  partyObstacle(-74.3,3.6,1.9);
 }
 
 /* ===== 青岛角落：通缉令看板 + 啤酒箱 + 灯塔 + 海鸥（会场西南边青岛魔术聚会点，范围扩大） ===== */
 {
   const QX=-90, QZ=25;
-  const qd=new THREE.Group(); outside.add(qd); worldParts.push(qd);
+  const qd=new THREE.Group();
+  qd.position.set(qingdaoCenter[0]-QX-partyOffset[0],0,qingdaoCenter[1]-QZ-partyOffset[1]);
+  celebration.add(qd);
+  const qdObstacle=(x,z,r,h)=>addObstacle(...qingdaoPoint(x,z),r,h);
   const qBox=(w,h,d,mat,x,y,z,parent=qd,ry=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.rotation.y=ry; m.castShadow=m.receiveShadow=true; parent.add(m); return m; };
   const qCyl=(r1,r2,h,mat,x,y,z,parent=qd)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,12),mat); m.position.set(x,y,z); m.castShadow=true; parent.add(m); return m; };
   // 聚会广场：沙滩色圆地垫 + 海蓝外圈，把范围撑起来
@@ -4648,7 +4721,7 @@ const snackPlates=[];
     const leg=qBox(.09,1.5,.09,std(0x5d4630),sx*.72,.75,.42,board); leg.rotation.x=.5;
   }
   qBox(1.9,.12,.14,std(0x8f1f1f),0,2.58,0,board);
-  addObstacle(-99.2,QZ,.8,3);
+  qdObstacle(-99.2,QZ,.8,3);
   // 青岛啤酒箱：叠放四箱 + 瓶身/瓶颈/金盖，摆在广场西北侧
   const crateMat=std(0x1f6b3a), bottleMat=std(0x2e7d4f), capMat=std(0xd9ab4f);
   function beerCrate(x,z,ry,level){
@@ -4667,7 +4740,7 @@ const snackPlates=[];
   beerCrate(-97.25,29.65,-.12,.4);
   beerCrate(-97.95,30.55,.5,0);
   beerCrate(-96.3,30.8,-.35,0);
-  addObstacle(-97.3,30.1,1.45,1.2);
+  qdObstacle(-97.3,30.1,1.45,1.2);
   // 小青岛灯塔（迷你模型）：红白相间塔身 + 灯室 + 红顶，站在石头底座上
   const lh=new THREE.Group(); lh.position.set(-98.3,0,20.3); qd.add(lh);
   const rock=qCyl(.55,.72,.3,std(0x8a8296),0,.15,0,lh); rock.scale.z=.85;
@@ -4680,7 +4753,7 @@ const snackPlates=[];
   const lhRoof=new THREE.Mesh(new THREE.ConeGeometry(.28,.32,12),std(0x8f1f1f));
   lhRoof.position.set(0,ly+.5,0); lhRoof.castShadow=true; lh.add(lhRoof);
   qBox(.16,.3,.05,std(0x27435f),0,.45,.38,lh);
-  addObstacle(-98.3,20.3,.75,2.4);
+  qdObstacle(-98.3,20.3,.75,2.4);
   // 海鸥：栖在两根短桩上
   function gull(x,y,z,ry){
     const g=new THREE.Group(); g.position.set(x,y,z); g.rotation.y=ry; qd.add(g);
@@ -4707,7 +4780,7 @@ const snackPlates=[];
   gull(-96.3,1.15,22.1,.5);
   qCyl(.07,.09,1.35,std(0x6e4f35),-95.6,.67,27.6);
   gull(-95.6,1.35,27.6,-.9);
-  addObstacle(-96.3,22.1,.4,1.4); addObstacle(-95.6,27.6,.4,1.6);
+  qdObstacle(-96.3,22.1,.4,1.4); qdObstacle(-95.6,27.6,.4,1.6);
   // 青岛啤酒交易所式环形打酒柱：银灰圆柱 + 环形电子屏 + 一圈酒头（与梅姐摊位同卖回血青岛啤酒）
   {
     const tap=new THREE.Group(); tap.position.set(-82.5,0,26); qd.add(tap);
@@ -4742,7 +4815,7 @@ const snackPlates=[];
     }
     const tapSign=makeNameSprite('青岛啤酒交易所');
     tapSign.material.color.setHex(0xffe9a0); tapSign.scale.set(4.2,1.05,1); tapSign.position.set(0,4.35,0); tap.add(tapSign);
-    addObstacle(-82.5,26,2.6,3.4);
+    qdObstacle(-82.5,26,2.6,3.4);
   }
   // 广场招牌
   const qdSign=makeNameSprite('青岛魔术聚会');
@@ -4753,10 +4826,11 @@ const snackPlates=[];
 const PARTY_CLEAN_SPOTS_CLIENT = [[-60,7],[-68,-9],[-78,8],[-72,-12],[-58,-6],[-80,10]];
 const PARTY_MICE_SPOTS_CLIENT = [[-80.5,-1.2],[-78.8,-7.6],[-77,-8],[-79,-5],[-74.3,6.5]];
 const partyCleanPiles = [], partyMice = [], partyDecor = {};
-{
+function buildPartyDecor(){
+  if(partyDecor.arch)return;
   const pileMats = [std(0x8a7a5f), std(0x6d5b44), std(0x9a8a74)];
   PARTY_CLEAN_SPOTS_CLIENT.forEach(([x, z], i) => {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = i * 1.3; outside.add(g);
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = i * 1.3; g.visible=false; celebration.add(g);
     for (let j = 0; j < 4; j++) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(.55 + (j % 2) * .25, .38, .5), pileMats[(i + j) % 3]);
       m.position.set((j % 2 ? .34 : -.3), .24 + Math.floor(j / 2) * .3, (j < 2 ? -.22 : .25));
@@ -4768,7 +4842,7 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
   });
   const mouseMat = std(0x8f8a94), earMat = std(0xd9a7b8);
   PARTY_MICE_SPOTS_CLIENT.forEach(([x, z], i) => {
-    const g = new THREE.Group(); g.position.set(x + .8, .28, z + .6); g.rotation.y = i * 1.1; outside.add(g);
+    const g = new THREE.Group(); g.position.set(x + .8, .28, z + .6); g.rotation.y = i * 1.1; g.visible=false; celebration.add(g);
     const body = new THREE.Mesh(new THREE.SphereGeometry(.34, 12, 10), mouseMat);
     body.scale.set(1.15, .62, 1.45); body.castShadow = true; g.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), mouseMat);
@@ -4780,10 +4854,11 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     const tail = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .85, 6), earMat);
     tail.position.set(.18, .02, -.62); tail.rotation.x = Math.PI / 2.25; g.add(tail);
     partyMice.push(g);
+    partySpinners.add(g);
     spinners.push({ obj: g, speed: 0, baseY: .28, bob: .05, phase: i * 1.7 });
   });
   // 蛋糕桌：食材蛋糕坯送到后出现
-  const cakeGroup = new THREE.Group(); cakeGroup.position.set(-62, 0, 5.5); outside.add(cakeGroup);
+  const cakeGroup = new THREE.Group(); cakeGroup.position.set(-62, 0, 8.5); cakeGroup.visible=false; celebration.add(cakeGroup);
   const ctBox = new THREE.Mesh(new THREE.BoxGeometry(1.7, .08, 1.1), std(0x8a6a45));
   ctBox.position.y = .92; cakeGroup.add(ctBox);
   for (const [lx, lz] of [[-.7,-.4],[.7,-.4],[-.7,.4],[.7,.4]]) {
@@ -4801,9 +4876,9 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     flame.position.set(candle.position.x, 2.16, candle.position.z); cakeGroup.add(flame);
   }
   partyDecor.cake = cakeGroup;
-  addObstacle(-62, 5.5, 1.1);
+  partyObstacle(-62,8.5,1.1);
   // 气球与彩旗、灯串：按准备度分段出现
-  const balloonGroup = new THREE.Group(); outside.add(balloonGroup);
+  const balloonGroup = new THREE.Group(); balloonGroup.visible=false; celebration.add(balloonGroup);
   const balloonCols = [0xff8fb3, 0xffd76a, 0x7ee0d2, 0xb79cff, 0xff9a6a];
   [[-58, 8], [-70, -8], [-64, 10.5]].forEach(([x, z], ci) => {
     for (let i = 0; i < 4; i++) {
@@ -4812,17 +4887,17 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     }
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .05, 3.1, 6), std(0x5d4630));
     pole.position.set(x, 1.55, z); balloonGroup.add(pole);
-    addObstacle(x, z, .55);
+    partyObstacle(x,z,.55);
   });
   partyDecor.balloons = balloonGroup;
-  const buntingGroup = new THREE.Group(); outside.add(buntingGroup);
+  const buntingGroup = new THREE.Group(); buntingGroup.visible=false; celebration.add(buntingGroup);
   for (let i = 0; i <= 12; i++) {
     const t = i / 12, x = -72 + t * 16, y = 3.35 - Math.sin(t * Math.PI) * .55;
     const flag = new THREE.Mesh(new THREE.ConeGeometry(.22, .42, 3), std(balloonCols[i % balloonCols.length], { side: THREE.DoubleSide }));
     flag.position.set(x, y, 9.5); flag.rotation.set(Math.PI, 0, Math.PI); buntingGroup.add(flag);
   }
   partyDecor.bunting = buntingGroup;
-  const frontLights = new THREE.Group(); outside.add(frontLights);
+  const frontLights = new THREE.Group(); frontLights.visible=false; celebration.add(frontLights);
   const bulbMatFront = new THREE.MeshBasicMaterial({ color: 0xffd98d });
   for (let i = 0; i <= 16; i++) {
     const t = i / 16, x = -72 + t * 16, y = 3.05 - Math.sin(t * Math.PI) * .5;
@@ -4837,8 +4912,8 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     arch.setMatrixAt(i,new THREE.Matrix4().makeTranslation(-64+Math.cos(angle)*8,4.35+.32*Math.cos(angle*4),Math.sin(angle)*8));
     arch.setColorAt(i,new THREE.Color(0x665570));
   }
-  arch.visible=false;outside.add(arch);partyDecor.arch=arch;
-  // 奥莱街不再摆菜摊：采购统一去东南魔术菜市场（见外圈新区），街面恢复商店通行
+  arch.visible=false;celebration.add(arch);partyDecor.arch=arch;
+  updatePartyScene();
 }
 
 /* ===== 外圈新区（半径 216）：核心区坐标不变，只向外扩 ===== */
@@ -4879,10 +4954,12 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
       addObstacle(lx, lz, .45);
     }
   }
-  function outerSign(text, x, z, y = 4.2, color = 0xffd76a) {
+  function outerSign(text, x, z, y = 4.2, color = 0xffd76a, range=44) {
     const s = makeNameSprite(text);
     s.material.color.setHex(color); s.scale.set(4.2, 1.05, 1); s.position.set(x, y, z);
-    outer.add(s); return s;
+    outer.add(s);
+    regionSigns.push([s,range]);
+    return s;
   }
   function box(w, h, d, color, x, y, z, ry = 0, obstacleR = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), std(color));
@@ -4902,7 +4979,7 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     return g;
   }
   // 加宽后的放射道路：连接核心区与各新区
-  const radials=[[38,58,130,92,7],[-2.5,72,-20,146,7],[-82,0,-146,42,7],[0,-82,0,-116,7],[82,-82,125,-125,6.5]];
+  const radials=[[38,58,130,92,7],[-2.5,72,-20,146,7],[-82,0,-146,42,7],[0,-82,0,-116,7],[82,-82,125,-125,6.5],...partyRoads];
   for(const [x1,z1,x2,z2,w] of radials) road(x1,z1,x2,z2,w);
   road(140, 92, 142, -90, 7);      // 东纵路：菜市场 → 环路东外侧（避开东侧缓丘）
   road(142, -90, 104, -104, 7);    // 东纵路南段：汇入祭坛路
@@ -4943,7 +5020,9 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
     outerSign('一环路 · 农场 ↓', -14, 128, 3.8, 0xa7f2b0);
     outerSign('一环路 · 草甸 ←', -123, 38, 3.8, 0x9fe8ff);
     outerSign('一环路 · 后山 ←', -32, -124, 3.8, 0xcfd8ff);
-    outerSign('一环路 · 首都机场 ↖', 28, -99, 3.8, 0x9fe8ff);
+    outerSign('一环路 · 首都机场 ↖',28,-99,3.8,0x9fe8ff,32);
+    outerSign('西路 · 胖虎庆典 ↖',-91,-8,3.4,0xffd9a5,30);
+    outerSign('庆典 ←　小贼岔路 ↗',-105,-17,3.3,0xffd9a5,23);
     outerSign('一环路 · 祭坛 ↗', 90, -90, 3.8, 0xffe6b0);
     outerSign('奥莱大道', 75, 80, 3.4, 0xffe1a5);
     outerSign('东纵路 · 菜市场—祭坛', 138, 20, 3.8, 0xffe1a5);
@@ -5048,8 +5127,8 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
   });
   // 外圈点缀：确定性种子散布树木、石块和花点，避开四个新区中心
   const rr = mulberry32(216);
-  const centers = [[128,92],[-20,150],[-150,45],[-175,-110],[0,0]];
-  const outerRoads = [[38,58,118,90],[0,78,-20,146],[-82,0,-146,42],[0,-82,0,-116],[82,-82,125,-125]];
+  const centers = [[128,92],[-20,150],[-150,45],[-175,-110],[0,0],partyStage,qingdaoCenter,partyThief];
+  const outerRoads = radials;
   const segDistOuter = (x, z, x1, z1, x2, z2) => { const dx = x2 - x1, dz = z2 - z1; const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / ((dx * dx + dz * dz) || 1))); return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)); };
   const nearOuterRoad = (x, z, pad = 7) => outerRoads.some(([x1, z1, x2, z2]) => segDistOuter(x, z, x1, z1, x2, z2) < pad);
   const inAirport = (x, z) => (Math.abs(x) < 132 && z < -108) || (Math.abs(x - 52) < 9 && z > -150 && z < -94);
@@ -5104,7 +5183,7 @@ const partyCleanPiles = [], partyMice = [], partyDecor = {};
 
 /* 龙龙（大红鲤鱼后台）：棕色千鸟格西装、黑发银丝、捏着红菱 A 的牌 */
 const dragon=createWizard(0x9a6a35,'龙龙',false);
-dragon.root.position.set(-79.5,0,2.2);
+dragon.root.position.set(dragonX,0,dragonZ);
 dragon.root.rotation.y=Math.PI/2;
 dragon.hat.visible=false; dragon.brim.visible=false; dragon.hatBand.visible=false; dragon.beard.visible=false;
 dragon.label.material.color.setHex(0xff9ad5);
@@ -5147,7 +5226,7 @@ const dragonMarker=makeInteractMarker('🎬');
 dragonMarker.position.y=4.05;
 dragon.root.add(dragonMarker);
 outside.add(dragon.root);
-addObstacle(-79.5,2.2,.7);
+addObstacle(dragonX,dragonZ,.7);
 
 const hostLabel=makeNameSprite('胖虎');
 hostLabel.material.color.setHex(0xffd76a);
@@ -5157,7 +5236,7 @@ suitLabel.material.color.setHex(0xffb03a);
 suitLabel.position.y=4.15;suitLabel.visible=false;birthday.host.add(suitLabel);
 let suitedTigerRemote=null;
 let cheering=0;
-let tigerState={x:-60,z:0,angle:Math.PI/2,moving:false,targetId:null,windup:0,tx:-60,tz:0,snackStock:5};
+let tigerState={x:tigerHomeX,z:tigerHomeZ,angle:Math.PI/2,moving:false,targetId:null,windup:0,tx:tigerHomeX,tz:tigerHomeZ,snackStock:5};
 let tigerAttackUntil=0;
 wish.onclick=()=>{
   sendPosition();Multiplayer.sendEvent({type:'chat',kind:'quick',text:'胖虎，生日快乐！'});
@@ -6855,7 +6934,7 @@ const LANDMARKS_MINI=[
   {x:0,z:108,t:'赛车',c:'#ffcd61'},
   {x:0,z:-68,t:'城堡',c:'#7ab8ff'},{x:0,z:68,t:'奥莱',c:'#ffd76a'},
   {x:44,z:-34,t:'营地',c:'#7ee787'},{x:-38,z:42,t:'剧场',c:'#c9a4ff'},
-  {x:125,z:-125,t:'祭坛',c:'#ffe6b0'},{x:-64,z:0,t:'庆典',c:'#ff8aa0'},
+  {x:125,z:-125,t:'祭坛',c:'#ffe6b0'},{x:stageX,z:stageZ,t:'庆典',c:'#ff8aa0'},
   {x:40,z:-66,t:'P1停车',c:'#9fb6cc'},{x:68,z:-133,t:'P3停车',c:'#9fb6cc'},{x:0,z:-160,t:'首都机场',c:'#9fe8ff'},{x:88,z:24,t:'印厂',c:'#ffb27a'},{x:128,z:92,t:'菜市',c:'#ffd76a'},
   {x:-20,z:150,t:'农场',c:'#a7f2b0'},{x:-150,z:45,t:'草甸',c:'#9fe8ff'},{x:-168,z:-111,t:'幻术门',c:'#cfd8ff'},
 ];
@@ -6882,7 +6961,9 @@ function updateMinimap(nowMs){
     g.fillStyle=color; g.beginPath(); g.arc(C+dx,C+dy,r,0,Math.PI*2); g.fill();
     return [C+dx,C+dy];
   };
+  // Only intentional navigation (tracked objectives and teammates) uses edge pins.
   for(const lm of LANDMARKS_MINI){
+    if(Math.hypot(lm.x-P.x,lm.z-P.z)>150)continue;
     const [x,y]=dot(lm.x,lm.z,4,lm.c);
     g.font='bold 13px system-ui, sans-serif'; g.textAlign='center';
     g.strokeStyle='rgba(10,6,20,.85)'; g.lineWidth=3;
@@ -6894,6 +6975,7 @@ function updateMinimap(nowMs){
   }
   for(const [id,r] of Multiplayer.remotes){
     const pos=r.wizard.root.position,mate=islandTeam.member(id);
+    if(!mate&&Math.hypot(pos.x-P.x,pos.z-P.z)>150)continue;
     const [x,y]=dot(pos.x,pos.z,mate?7:4,r.deadSync?'#999':mate?'#61ffb1':'#fff');
     if(mate){
       const text=(id===islandTeam.leader()?'★ ':'')+(r.name||'队友').slice(0,5);
@@ -9141,7 +9223,7 @@ function updatePlayer(dt, t){
   const tigerTargetVisible=tigerTarget?.wizard.root.visible?tigerTarget.wizard.root.position:null;
   birthday.host.position.x=THREE.MathUtils.damp(birthday.host.position.x,tigerState.x,6,dt);
   birthday.host.position.z=THREE.MathUtils.damp(birthday.host.position.z,tigerState.z,6,dt);
-  const onBirthdayStage=Math.hypot(birthday.host.position.x+66,birthday.host.position.z)<=8.6;
+  const onBirthdayStage=Math.hypot(birthday.host.position.x-(stageX-2),birthday.host.position.z-stageZ)<=8.6;
   const suitedBaseY=tigerState.mode==='suited'?(tigerState.y||0):0;
   birthday.host.position.y=THREE.MathUtils.damp(birthday.host.position.y,suitedBaseY+(onBirthdayStage?.31:0),10,dt);
   tigerObstacle.x=birthday.host.position.x;
@@ -9157,9 +9239,14 @@ function updatePlayer(dt, t){
   tigerSkewer.visible=grilling;
   tigerApron.visible=grilling;
   for(let i=0;i<snackPlates.length;i++)snackPlates[i].visible=i<(tigerState.snackStock??5);
-  dragon.body.position.y=Math.abs(Math.sin(t*2.6))*.05;
-  dragonMarker.visible=!inHall && Math.hypot(p.x+79.5,p.z-2.2)<18;
-  dragon.arm.rotation.z=-2.4+Math.sin(t*2)*.08;
+  dragon.root.visible=celebration.visible&&Math.hypot(p.x-dragonX,p.z-dragonZ)<43;
+  dragonMarker.visible=dragon.root.visible&&Math.hypot(p.x-dragonX,p.z-dragonZ)<18;
+  if(dragon.root.visible){
+    dragon.body.position.y=Math.abs(Math.sin(t*2.6))*.05;
+    dragon.arm.rotation.z=-2.4+Math.sin(t*2)*.08;
+  }
+  const awayFromStage=['suited','lost','walkhome'].includes(tigerState.mode);
+  birthday.host.visible=!!combat.muscleSuit||(hostDistance<60&&(celebration.visible||awayFromStage));
   if(grilling)birthday.arm.rotation.z=-.55+Math.sin(t*2.6)*.35;
   else if(tigerState.windup)birthday.arm.rotation.z=-.92+Math.sin(t*24)*.05;
   else if(t<tigerAttackUntil)birthday.arm.rotation.z=.62;
@@ -9348,6 +9435,7 @@ function updateWorld(dt, t){
   updateSpray(t);
   updatePetBoxes();
   for(const s of spinners){
+    if(!celebration.visible&&partySpinners.has(s.obj))continue;
     if(s.speed) s.obj.rotation.y += dt*s.speed*(crystalAwake>0 ? 4 : 1);
     if(s.baseY !== undefined) s.obj.position.y = s.baseY + Math.sin(t*1.3 + s.phase)*s.bob*(crystalAwake>0 ? 1.8 : 1);
   }
@@ -9355,14 +9443,21 @@ function updateWorld(dt, t){
     crystalAwake -= dt;
     if(Math.random() < 0.35) burst(fountainCrystal.position, 0x7ef0ff, 5, 2.5, 0.7, 0.3, 1);
   }
-  // 萤火虫漂移
-  const fp = fireflies.geometry.attributes.position;
-  for(let i=0;i<fp.count;i++){
-    fp.array[i*3]   = fireflyBase[i*4]   + Math.sin(t*0.6 + fireflyBase[i*4+3])*1.6;
-    fp.array[i*3+1] = fireflyBase[i*4+1] + Math.sin(t*0.9 + fireflyBase[i*4+3]*2)*0.7;
-    fp.array[i*3+2] = fireflyBase[i*4+2] + Math.cos(t*0.5 + fireflyBase[i*4+3])*1.6;
+  const {x,z}=player.root.position;
+  for(const {points,positions,base,region} of fireflies){
+    points.visible=(!region||region.visible)&&Math.hypot(x-points.position.x,z-points.position.z)<40;
+    if(!points.visible)continue;
+    const count=Math.round(positions.count*quality.particles);
+    points.geometry.setDrawRange(0,count);
+    for(let i=0;i<count;i++){
+      const phase=base[i*4+3];
+      positions.setXYZ(i,
+        base[i*4]+Math.sin(t*.6+phase)*1.6,
+        base[i*4+1]+Math.sin(t*.9+phase*2)*.7,
+        base[i*4+2]+Math.cos(t*.5+phase)*1.6);
+    }
+    positions.needsUpdate=true;
   }
-  fp.needsUpdate = true;
   }
   // 仅渲染已获服务器确认的弹道。命中和飘字只取 strike/hit 回执。
   for(let i=projectiles.length-1;i>=0;i--){
@@ -9448,19 +9543,33 @@ function removeFateMonster(n){
     });
   }
 }
+const npcRange=60;
+const npcRangeExit=npcRange+8;
 function setNpcs(items){
+  const playerPos=player.root.position;
   for(const n of npcViews.values()) n.wizard.root.visible=false;
   for(const data of items){
     if(data.host){
       if(tigerState.windup&&!data.windup){
         tigerAttackUntil=clock.elapsedTime+.45;
         const view=npcViews.get(data.targetId);
-        if(view)burst(view.wizard.root.position.clone().add(new THREE.Vector3(0,1.5,0)),0xffd76a,30,4.5,.7,.45,1.5);
+        if(view&&Math.hypot(view.x-playerPos.x,view.z-playerPos.z)<npcRange)burst(view.wizard.root.position.clone().add(new THREE.Vector3(0,1.5,0)),0xffd76a,30,4.5,.7,.45,1.5);
       }
       tigerState={...tigerState,...data};
       continue;
     }
     let n=npcViews.get(data.id);
+    const tooFar=Math.hypot(data.x-playerPos.x,data.z-playerPos.z)>(n?.inView?npcRangeExit:npcRange);
+    const outsideThiefLane=data.questKind==='thief'&&
+      Math.hypot(playerPos.x-partyThief[0],playerPos.z-partyThief[1])>(n?.inView?21:18);
+    const outsideAirport=data.id.startsWith('airport-')&&!airportGround.visible;
+    const outsideCelebration=!celebration.visible&&(
+      data.id==='party-fan'||data.id==='party-mage'||data.id==='wedding-host'||
+      data.id.startsWith('prep-')||data.id.startsWith('qd-'));
+    if(roomId==='world'&&(tooFar||outsideThiefLane||outsideAirport||outsideCelebration)){
+      if(n){n.inView=false;n.windup=0;}
+      continue;
+    }
     if(!n){
       const color=data.hostile ? 0xff525e : 0x65ffbc;
       const colors={'npc-2':0x874420,'npc-3':0x665167,'npc-4':0x475c76,'npc-5':0x961a42,
@@ -9573,13 +9682,14 @@ function setNpcs(items){
     if(n.wizard.root.position.distanceTo(n.pos)>2 || n.windup)n.wizard.root.position.copy(n.pos);
     if(data.castLeft!==undefined) n.castRecvAt=performance.now();
     n.wizard.root.visible=!data.inCar;
+    n.inView=n.wizard.root.visible;
     if(n.hpBar && redraw) drawHpBar(n);
   }
   for(const [key,n] of npcViews){
     if(!n.wizard.root.visible&&key.startsWith('encore-fate-')){
       removeFateMonster(n);npcViews.delete(key);continue;
     }
-    if(!n.wizard.root.visible){n.ring.visible=false; if(n.marker)n.marker.visible=false;}
+    if(!n.wizard.root.visible){n.inView=false;n.ring.visible=false; if(n.marker)n.marker.visible=false;}
   }
 }
 const interactPrompt=document.getElementById('interactPrompt');
@@ -9620,7 +9730,7 @@ const qSeals=()=>Object.values(questState?.lines||{}).filter(l=>l.done).length;
 const qEligible=()=>qSeals()>=(partyRoomState.phase==='catchup'?1:4);
 const qGuideStage=()=>!partyRoomState.revealedAt&&qEligible()&&(!continueActs||qSeals()===4);
 const qStage=()=>['stage','catchup'].includes(partyRoomState.phase);
-const qHere=()=>!inHall&&!driving&&Math.hypot(player.root.position.x+64,player.root.position.z)<8.9;
+const qHere=()=>!inHall&&!driving&&Math.hypot(player.root.position.x-stageX,player.root.position.z-stageZ)<8.9;
 const qNames=['黑桃 · 切牌','红心 · 献花','梅花 · 展翅','方块 · 许愿'];
 const qRoles=[['切开牌叠','合拢牌叠'],['递出玫瑰','接住玫瑰'],['抛起礼帽','放飞白鸽'],['说出愿望','点燃烛火']];
 const qLocation=([x,z])=>Math.hypot(x-player.root.position.x,z-player.root.position.z);
@@ -9657,8 +9767,7 @@ function updateQuestDistance(force=false){
   if(!force&&t-lastQuestDistAt<250)return;
   lastQuestDistAt=t;
   const r=partyRoomState,line=questState.lines[questState.track];
-  qPoint=qGuideStage()?[-64,0]:questTargetPoint(line);
-  qMarker.visible=!!qPoint&&!inHall;
+  qPoint=qGuideStage()?partyStage:questTargetPoint(line);
   let label='';
   if(qPoint){
     const [x,z]=qPoint,p=player.root.position,d=qLocation(qPoint);
@@ -9666,7 +9775,7 @@ function updateQuestDistance(force=false){
     const dir=['东','东南','南','西南','西','西北','北','东北'][(Math.round(Math.atan2(z-p.z,x-p.x)*4/Math.PI)+8)%8];
     label=d<5?'就在附近':dir+' '+Math.round(d)+' m';
   }
-  qEl('questRoom').textContent=[label,r.preview&&!qEligible()&&!r.revealedAt?'跟随金色菱形':qTimer()].filter(Boolean).join('  ·  ');
+  qEl('questRoom').textContent=[label,r.preview&&!qEligible()&&!r.revealedAt?'按方位接近任务点':qTimer()].filter(Boolean).join('  ·  ');
   const timer=qEl('qTimer');if(timer)timer.textContent=qTimer();
 }
 function renderQuestTracker(){
@@ -9897,7 +10006,7 @@ qEl('birthdayClose').onclick=()=>qEl('birthdayCurtain').close();
 qEl('qHead').onclick=openQuestLog;
 function updatePartyScene(){
   const r=partyRoomState,l=questState?.lines.party;
-  if(!r)return;
+  if(!r||!partyDecor.arch)return;
   partyCleanPiles.forEach((g,i)=>{g.visible=!!l&&l.step===1&&!l.flags.clean?.includes(i);});
   partyMice.forEach((g,i)=>{g.visible=!!l&&l.step===2&&!l.flags.mice?.includes(i);});
   if(partyDecor.cake)partyDecor.cake.visible=r.cake||!!r.revealedAt;
@@ -10448,7 +10557,7 @@ function updateNpcs(t,dt){
   if(nearbyOracle)askOracle.textContent='请教 · '+nearbyOracle.name;
   const nearDream=sessionStatus==='alive'&&!combat.dead&&!inHall&&!driving&&Math.hypot(p.x+34,p.z-69)<6.5;
   dreamBtn.hidden=!nearDream||shopOpen||chatBox.open||profile.open||oracle.open||dreamShop.open||clothShop.open||creationOpen;
-  const dragonD=Math.hypot(p.x+79.5,p.z-2.2);
+  const dragonD=Math.hypot(p.x-dragonX,p.z-dragonZ);
   const nearDragon=sessionStatus==='alive'&&!combat.dead&&!inHall&&!driving&&dragonD<6.5;
   const nearDragonPrompt=nearDragon&&dragonD<3.6;
   if(nearDragon&&!dragonGreeted){ dragonGreeted=true; showToast('龙龙：有攒劲的视频要吗？'); }
@@ -10483,7 +10592,7 @@ function updateNpcs(t,dt){
     if(distTo(3,68.5)<=4.5)candidates.push({key:'fitness',priority:95,dist:distTo(3,68.5),icon:'🏋️',title:'大星 · 私教课',sub:'100 金 · 热身 5 分钟',action:()=>{sendPosition();openFitnessPanel()}});
     { const mei=npcViews.get('qd-fan5'); const meiDist=mei?Math.hypot(p.x-mei.x,p.z-mei.z):Infinity;
       if(meiDist<=4.5)candidates.push({key:'beer-mei',priority:90,dist:meiDist,icon:'🍺',title:'青岛啤酒',sub:'梅姐摊位 · 10 金 · 回血',action:()=>{sendPosition();openDrink('beer')}}); }
-    if(distTo(-82.5,26)<=4.5)candidates.push({key:'beer-tap',priority:90,dist:distTo(-82.5,26),icon:'🍺',title:'打青岛啤酒',sub:'环形打酒柱 · 10 金 · 回血',action:()=>{sendPosition();openDrink('beer')}});
+    if(distTo(tapX,tapZ)<=4.5)candidates.push({key:'beer-tap',priority:90,dist:distTo(tapX,tapZ),icon:'🍺',title:'打青岛啤酒',sub:'环形打酒柱 · 10 金 · 回血',action:()=>{sendPosition();openDrink('beer')}});
     if(nearbyFan&&!driving) candidates.push({key:'fan:'+nearbyFan.id,priority:30,dist:distTo(nearbyFan.x,nearbyFan.z),icon:'💬',title:nearbyFan.name,sub:'闲聊一下',action:()=>askFan.click()});
     if(nearbyOracle) candidates.push({key:'oracle:'+nearbyOracle.id,priority:45,dist:nearbyOracle.d,icon:'🔮',title:nearbyOracle.name,sub:'请教神明',action:()=>askOracle.click()});
     if(nearRent) candidates.push({key:'rent',priority:55,dist:nearRentDist,icon:'🏪',title:'奥莱店面',sub:'招商中 · 敬请期待',action:()=>rentBtn.click()});
@@ -10551,12 +10660,12 @@ document.addEventListener('pointerdown',e=>{
 function autoClosePanels(){
   const p=player.root.position;
   const canShop=sessionStatus==='alive'&&!combat.dead&&!inHall&&!driving;
-  const nearDragon=canShop&&Math.hypot(p.x+79.5,p.z-2.2)<6.5;
+  const nearDragon=canShop&&Math.hypot(p.x-dragonX,p.z-dragonZ)<6.5;
   const nearDream=canShop&&Math.hypot(p.x+34,p.z-69)<6.5;
   const nearCloth=canShop&&Math.hypot(p.x+14,p.z-69)<7.5;
   const nearCoinTrader=canShop&&Math.hypot(p.x-24,p.z-69)<7;
   const nearBaijiu=canShop&&Math.hypot(p.x+30,p.z-70.5)<6.5;
-  const nearBeer=canShop&&(Math.hypot(p.x+94.6,p.z-30.2)<6.5||Math.hypot(p.x+82.5,p.z-26)<6.5);
+  const nearBeer=canShop&&(Math.hypot(p.x-meiX,p.z-meiZ)<6.5||Math.hypot(p.x-tapX,p.z-tapZ)<6.5);
   if(drinkDialog.open&&!nearBaijiu&&!nearBeer)drinkDialog.close();
   if(sevenPanel.open&&Math.hypot(p.x-17.5,p.z-70.5)>9)sevenPanel.close();
   if(fitnessDialog.open&&Math.hypot(p.x-3,p.z-68.5)>9)fitnessDialog.close();
@@ -10890,7 +10999,7 @@ const Multiplayer = {
       if(journal.open&&(data.type==='questState'||journalLine==='final')){
         if(!writing||data.room.curtain||prev?.wave!==data.room.wave||prev?.phase!==data.room.phase)renderQuestLog();
       }
-      if(prev&&prev.wave<data.room.wave&&qHere()&&!data.room.revealedAt)burst(new THREE.Vector3(-64,4,0),0xffcd67,50);
+      if(prev&&prev.wave<data.room.wave&&qHere()&&!data.room.revealedAt)burst(new THREE.Vector3(stageX,4,stageZ),0xffcd67,50);
       return;
     }
     if(data.type==='questHand'){
@@ -11478,7 +11587,7 @@ function applyDayCycle(force=false){
   if(mh){mh.visible=st.moon>0.03; mh.material.opacity=.5*st.moon;}
   if(dayCycle.sun){dayCycle.sun.visible=st.sun>0.03; dayCycle.sun.material.opacity=Math.min(1,st.sun);}
   if(dayCycle.sunHalo){dayCycle.sunHalo.visible=st.sun>0.03; dayCycle.sunHalo.material.opacity=.65*st.sun;}
-  if(fireflies)fireflies.material.opacity=.9*Math.max(.15,st.glow);
+  fireflyMaterial.opacity=.9*Math.max(.15,st.glow);
   const dg=scene.userData.dayGlowMats;
   if(dg){const f=.3+.7*st.glow; for(const m of dg)m.color.setScalar(f);}
   if(nowMs-dayCycle.skyAt>1200 || force){
@@ -11581,7 +11690,7 @@ function animate(now){
     }
     encore.frame(t);
   if(window.__airportMaybeLoad && !inHall){ const ap=player.root.position; window.__airportMaybeLoad(ap.x,ap.z); }
-  if(window.__airportTick && !inHall) window.__airportTick(Math.min(dt, .05));
+  if(window.__airportTick && !inHall) window.__airportTick(Math.min(dt,.05),player.root.position.x,player.root.position.z);
     autoClosePanels();
     const _dcHour=applyDayCycle();
     updateSkyBodies(_dcHour);
@@ -11589,6 +11698,8 @@ function animate(now){
       const ba=t*0.034;
       blimp.position.set(Math.cos(ba)*168,104+Math.sin(t*.55)*2.2,-68+Math.sin(ba)*118);
       blimp.rotation.y=Math.atan2(-Math.sin(ba)*168,Math.cos(ba)*118);
+      const close=camera.position.distanceToSquared(blimp.position)<155**2;
+      for(const child of blimp.children)if(child.userData.closeDetail)child.visible=close;
       blimp.rotation.z=Math.sin(t*.45)*.025;
     }
     { // 醉酒画面：模糊压暗 + 镜头轻晃（减少动态时只保留模糊）
@@ -11646,18 +11757,23 @@ qualitySelect.addEventListener('change',()=>{
   renderer.shadowMap.enabled=quality.shadows;
   renderer.shadowMap.needsUpdate=true;
   scene.traverse(o=>{ if(o.material){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true); } });
-  fireflies.geometry.setDrawRange(0,Math.round(180*quality.particles));
   try{localStorage.setItem('mw-quality',qualitySelect.value);}catch{}
-  camera.far=qualitySelect.value==='high'?420:300; camera.updateProjectionMatrix();
   applyViewport();
 });
-fireflies.geometry.setDrawRange(0,Math.round(180*quality.particles));
 camera.position.set(0, 6, 26);
 applyViewport();
 /* ---------- 主世界分块与距离分级，只控制绘制 ---------- */
-const cullChunks=buildWorldChunks(outside,worldParts,new Set([
+const partySpinners=new Set();
+for(const s of spinners){
+  let parent=s.obj.parent;
+  while(parent&&parent!==celebration)parent=parent.parent;
+  if(parent)partySpinners.add(s.obj);
+}
+const animatedRoots=new Set([
   altarBase,fountainSpire,jets,ripples,...spinners.map(s=>s.obj),...snackPlates,...oracleStatues.map(s=>s.marker)
-]));
+]);
+const celebrationChunks=buildWorldChunks(celebration,[...celebration.children],animatedRoots);
+const cullChunks=buildWorldChunks(outside,worldParts.filter(o=>o!==celebration&&o!==airportGround&&!o.userData.skipGroundChunks),animatedRoots);
 worldParts.length=0;
 const locals=[birthday,dragon,marshal].map(actor=>({
   pos:(actor.host||actor.root).position,setDetail:makeWorldLod(actor.body,26,85)
@@ -11666,6 +11782,14 @@ let lastChunkX=Infinity,lastChunkZ=Infinity;
 function updateCulling(){
   if(inHall||track.active)return;
   const {x,z}=player.root.position;
+  const partyDistance=Math.min(Math.hypot(x-stageX,z-stageZ),Math.hypot(x-qingdaoCenter[0],z-qingdaoCenter[1]));
+  if(partyDistance<74&&!partyDecor.arch)buildPartyDecor();
+  celebration.visible=partyDistance<(celebration.visible?57:49);
+  airportGround.visible=Math.abs(x)<(airportGround.visible?145:135)&&z<(airportGround.visible?-101:-109);
+  for(const [sign,range] of regionSigns){
+    sign.visible=Math.hypot(x-sign.position.x,z-sign.position.z)<range+(sign.visible?4:0);
+  }
+  qMarker.visible=!!qPoint&&Math.hypot(x-qPoint[0],z-qPoint[1])<40;
   // 车和胖虎自己会动，即使玩家停下也要切换。
   for(const v of carViews.values()){
     const pos=v.car.position;
@@ -11676,6 +11800,7 @@ function updateCulling(){
   lastChunkX=x; lastChunkZ=z;
   setAltarDetail(Math.hypot(x-ALTAR.x,z-ALTAR.z));
   refreshWorldChunks(cullChunks,x,z);
+  if(celebration.visible)refreshWorldChunks(celebrationChunks,x,z);
 }
 updateCulling();
 

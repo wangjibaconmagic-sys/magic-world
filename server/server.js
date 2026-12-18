@@ -35,6 +35,8 @@ const FOUNTAIN_HEAL_PER_SEC = 6;    // 泉边回血速度
 const HOSPITAL_HEAL = { x: 50, z: 69.5, r: 10, perSec: 10 }; // 奥莱医院门口治疗区：站在医院前自动回血
 
 const Rules=require('../combat.js');
+const {partyOffset,partyPoint,partyStage,partyThief,qingdaoPoint}=Rules;
+const [stageX,stageZ]=partyStage;
 const Master=require('./mastery');
 const Battle=require('./battle.js');
 const {classes:CLASSES,inSafeZone,sightBlocked,SIGHT_BLOCKERS}=Rules;
@@ -188,7 +190,7 @@ const LANDMARKS = [
   { id: 'castle', name: '魔术城堡', x: 0, z: -68, r: 12, xp: 10 },
   { id: 'altar', name: '祭坛', x: 125, z: -125, r: 16, xp: 15 },
   { id: 'shop', name: '培根魔术', x: 0, z: 63, r: 12, xp: 5 },
-  { id: 'party', name: '胖虎庆典', x: -64, z: 0, r: 14, xp: 5 },
+  { id: 'party', name: '胖虎庆典', x: stageX, z: stageZ, r: 14, xp: 5 },
   { id: 'parking', name: '停车场', x: 40, z: -66, r: 10, xp: 5 },
   { id: 'capital-airport', name: '首都机场', x: 0, z: -150, r: 28, xp: 20 },
   { id: 'camp', name: 'MCE 营地', x: 44, z: -34, r: 11, xp: 10 },
@@ -660,7 +662,7 @@ const party=legacyRoom.birthdayV2 ||= {notes:{},waves:[],votes:{},firstAt:0,curt
 const rehearsal=process.env.MAGIC_BIRTHDAY_PREVIEW==='1' && HOST==='127.0.0.1' && PORT===8001 &&
   path.basename(path.dirname(path.dirname(path.resolve(DB_PATH))))==='opencode';
 const eventPhase=()=>Show.phase(now(),rehearsal);
-const onStage=p=>p?.state==='alive'&&!p.hall&&!drivenCar(p)&&Math.hypot(p.x+64,p.z)<=9;
+const onStage=p=>p?.state==='alive'&&!p.hall&&!drivenCar(p)&&Math.hypot(p.x-stageX,p.z-stageZ)<=9;
 const enoughSeals=p=>Show.seals(p)>=(eventPhase()==='catchup'?1:4);
 const canReveal=p=>p.identityId===BIRTHDAY_PLAYER_ID||BIRTHDAY_HOST_IDS.includes(p.identityId);
 function persistParty(){
@@ -1270,6 +1272,17 @@ function ride(p,msg={}){
   broadcastCars();
 }
 // 开车撞人：按服务端从连续位置算出的车速结算，低速蹭碰不掉血。
+function pushWorldTarget(target,dx,dz,radius){
+  target.x+=dx;
+  target.z+=dz;
+  Rules.pushWalls(target,radius);
+  const distance=Math.hypot(target.x,target.z);
+  const limit=WORLD_R-Math.max(.5,radius);
+  if(distance>limit){
+    target.x*=limit/distance;
+    target.z*=limit/distance;
+  }
+}
 function carCollision(veh,driver,at){
   const speed=veh.speed||0;
   if(speed<5)return;
@@ -1287,9 +1300,7 @@ function carCollision(veh,driver,at){
     if(Math.abs(fwd)>(veh.collisionLen||3.1)||Math.abs(side)>halfWid)return;
     veh.lastHit.set(key,at+900);
     const push=isNpc?1.3:1.0;
-    target.x=clamp(target.x+fx*push,-100,100);
-    target.z=clamp(target.z+fz*push,-100,100);
-    Rules.pushWalls(target,.55);
+    pushWorldTarget(target,fx*push,fz*push,.55);
     if(!isNpc)send(target.ws,{type:'relocate',x:target.x,z:target.z});
     applyStrike(driver,target,isNpc?target:null,{weaponId:'car',dmg},at);
   };
@@ -1776,7 +1787,7 @@ for(const n of raiders.slice(0,3))n.gate=true;
 // 店铺与庆典是安全区：平时的反派不会主动靠近，附近的爱好者/魔术师会出手。
 const GUARD_ZONES = {
   shop:  { id:'shop',  x:0,   z:68, r:16 },
-  party: { id:'party', x:-64, z:0,  r:18 },
+  party: { id:'party', x:stageX, z:stageZ, r:18 },
   camp:  { id:'camp',  x:44,  z:-34, r:15 },
   theater: { id:'theater', x:-38, z:44, r:14 },
 };
@@ -1787,8 +1798,8 @@ for(const [id,name,x,z,guardZone] of [
   ['cards','花切迷·小满',-5,62,'shop'],
   ['coin','硬币迷·阿洛',5,62,'shop'],
   ['fan','老观众·周叔',-6,68,'shop'],
-  ['party-fan','魔兽迷·大熊',-50,8,'party'],
-  ['party-mage','驻场魔术师·小樱',-50,-8,'party'],
+  ['party-fan','魔兽迷·大熊',...partyPoint(-56,12),'party'],
+  ['party-mage','驻场魔术师·小樱',...partyPoint(-56,-12),'party'],
 ]){
   npcs.push({id,name,hostile:false,fan:true,guardZone,spots:[[x,z]],maxHp:60,radius:3.5,
     x,z,angle:0,moving:false,tx:x,tz:z,windup:0,castMs:0,nextGuardAt:0});
@@ -1862,8 +1873,9 @@ for (const [id, name, x, z] of [
     x, z, angle: Math.atan2(-x, -z), moving: false, tx: x, tz: z, windup: 0, castMs: 0, nextGuardAt: 0 });
 }
 // 四十大寿后台化妆镜前：婚庆主持世安备场背词，靠近就把人挡回去（台词在客户端）
-npcs.push({id:'wedding-host',name:'婚庆主持世安',hostile:false,fan:true,weddingHost:true,modelKind:'weddingHost',spots:[[-75.9,-8]],maxHp:400,radius:3.5,
-  x:-75.9,z:-8,angle:-Math.PI/2,moving:false,tx:-75.9,tz:-8,windup:0,castMs:0,nextGuardAt:0});
+const [weddingX,weddingZ]=partyPoint(-75.9,-8);
+npcs.push({id:'wedding-host',name:'婚庆主持世安',hostile:false,fan:true,weddingHost:true,modelKind:'weddingHost',spots:[[weddingX,weddingZ]],maxHp:400,radius:3.5,
+  x:weddingX,z:weddingZ,angle:-Math.PI/2,moving:false,tx:weddingX,tz:weddingZ,windup:0,castMs:0,nextGuardAt:0});
 // 王哲（造梦工厂门口卖白酒）：新奥莱布局中站在造梦工厂门前东侧
 npcs.push({id:'wangzhe',name:'王哲',hostile:false,fan:true,modelKind:'wangzhe',spots:[[-30,70.5]],maxHp:400,radius:3.5,
   x:-30,z:70.5,angle:Math.PI,moving:false,tx:-30,tz:70.5,windup:0,castMs:0,nextGuardAt:0});
@@ -1874,16 +1886,18 @@ const DAXING_POINT={x:3,z:68.5};
 npcs.push({id:'daxing',name:'健身私教·大星',hostile:false,fan:true,fitnessCoach:true,modelKind:'daxing',spots:[[DAXING_POINT.x,DAXING_POINT.z]],maxHp:400,radius:3.2,
   x:DAXING_POINT.x,z:DAXING_POINT.z,angle:Math.PI,moving:false,tx:DAXING_POINT.x,tz:DAXING_POINT.z,windup:0,castMs:0,nextAction:0,homeX:DAXING_POINT.x,homeZ:DAXING_POINT.z});
 const WANGZHE_POINT={x:-30,z:70.5};
-const MEI_BEER_POINT={x:-94.6,z:30.2};
-const BEER_TAP_POINT={x:-82.5,z:26};
+const [meiX,meiZ]=qingdaoPoint(-94.6,30.2);
+const [tapX,tapZ]=qingdaoPoint(-82.5,26);
+const MEI_BEER_POINT={x:meiX,z:meiZ};
+const BEER_TAP_POINT={x:tapX,z:tapZ};
 // 18号寿宴筹备组 + 青岛魔术聚会爱好者（靠近会说话，男男女女共 8 位，在会场西南边广场）
-for (const [id, name, x, z, angle, gender] of [
+for (const [id, name, localX, localZ, angle, gender] of [
   ['prep-balloon', '气球师·阿满', -70, 11, Math.PI / 2],
   ['prep-sound', '音响师·阿凯', -81, -9.5, Math.PI / 2],
   ['prep-cake', '蛋糕师·甜甜', -68, -11, 0],
-  ['prep-carpet', '铺毯·豆豆', -52, 3, -Math.PI / 2],
+  ['prep-carpet', '铺毯·豆豆', -47, 5, -Math.PI / 2],
   ['prep-gifts', '礼物搬运·阿搬', -78.5, 8, -Math.PI / 2],
-  ['prep-clean', '清洁组·花姨', -57, -10, -Math.PI / 2],
+  ['prep-clean', '清洁组·花姨', -73, -12, -Math.PI / 2],
   ['qd-fan1', '老牌友·鲍叔', -92.5, 28.2, 2.48, 'male'],
   ['qd-fan2', '青岛牌友·小岚', -88.5, 28.8, -2.77, 'female'],
   ['qd-fan3', '赶海魔术迷·阿涛', -84.5, 22.5, -1.14, 'male'],
@@ -1893,6 +1907,7 @@ for (const [id, name, x, z, angle, gender] of [
   ['qd-fan7', '渔民魔术迷·老曲', -96, 21.5, 1.04, 'male'],
   ['qd-fan8', '魔术聚会主持·小曼', -88.8, 21.2, -0.31, 'female'],
 ]) {
+  const [x,z]=id.startsWith('qd-')?qingdaoPoint(localX,localZ):partyPoint(localX,localZ);
   npcs.push({ id, name, hostile: false, fan: true, prepCrew: true, gender: gender || 'male', spots: [[x, z]], maxHp: 400, radius: 3.5,
     x, z, angle, moving: false, tx: x, tz: z, windup: 0, castMs: 0, nextGuardAt: 0 });
 }
@@ -2016,9 +2031,10 @@ const elite=raiders.at(-1);
 Object.assign(elite,{rank:'elite',name:'精英·方块',maxHp:95,radius:2.4});
 const boss={id:'boss',name:'首领·夜幕公爵',hostile:true,rank:'boss',maxHp:360,radius:5,dmgBy:{}};
 npcs.push(boss);
-// 派对小贼：盯上蛋糕和食材，守在庆典区东侧通路；死亡后由 npcTick 补刷。
+// 派对小贼在北侧支路活动，与观演路线分开。
 const questThieves = ['阿三', '阿四', '阿五'].map((sfx, i) => {
-  const n = { id: 'party-thief-' + i, name: '偷食材的小贼·' + sfx, hostile: true, questKind: 'thief', spots: [[-45,6],[-45,-6],[-42,0]], maxHp: 60, radius: 2.2, dmgBy: {}, respawnAt: 0 };
+  const [x,z]=partyThief;
+  const n = { id: 'party-thief-' + i, name: '偷食材的小贼·' + sfx, hostile: true, questKind: 'thief', spots: [[x,z-4],[x+5,z+1],[x-5,z-2]], maxHp: 60, radius: 2.2, dmgBy: {}, respawnAt: 0 };
   npcs.push(n);
   return n;
 });
@@ -2045,13 +2061,16 @@ const questDoves = ['一号', '二号', '三号'].map((sfx, i) => {
 const questShadowBoss = { id: 'shadow-boss', name: '谢幕人', hostile: true, questKind: 'shadowBoss', modelKind: 'shadowBoss', rank: 'boss', spots: [[-18, -52]], maxHp: 240, radius: 2.6, dmgBy: {}, respawnAt: 0 };
 npcs.push(questShadowBoss);
 // 胖虎有时会到幕布后烤串：约七成时间在前台招呼，三成时间在炉边。
-const TIGER_GRILL={x:-76.5,z:0};
-const TIGER_GRILL_PATH=[[-63,11],[-71.5,12],[-77.5,6.8],[-77.5,3],[-74.8,0.6]];
+const [grillX,grillZ]=partyPoint(-76.5,0);
+const [tigerHomeX,tigerHomeZ]=partyPoint(-60,0);
+const [dragonX,dragonZ]=partyPoint(-79.5,2.2);
+const TIGER_GRILL={x:grillX,z:grillZ};
+const TIGER_GRILL_PATH=[[-63,11],[-71.5,12],[-77.5,6.8],[-77.5,3],[-74.8,0.6]].map(([x,z])=>partyPoint(x,z));
 const TIGER_GRILL_MS=Number(process.env.TIGER_GRILL_MS||190000);
 const TIGER_HUNGRY_MS=Number(process.env.TIGER_HUNGRY_MS||0); // 仅测试用；正式随机 5–10 分钟
 const tigerHungryDelay=()=>TIGER_HUNGRY_MS||crypto.randomInt(300000,600001);
-const tiger={id:'fat-tiger',name:'胖虎',hostile:false,host:true,spots:[[-60,0]],maxHp:999,radius:1.5,
-  x:-60,z:0,angle:Math.PI/2,moving:false,targetId:null,protectedId:null,windup:0,nextAction:0,tx:-60,tz:0,
+const tiger={id:'fat-tiger',name:'胖虎',hostile:false,host:true,spots:[[tigerHomeX,tigerHomeZ]],maxHp:999,radius:1.5,
+  x:tigerHomeX,z:tigerHomeZ,angle:Math.PI/2,moving:false,targetId:null,protectedId:null,windup:0,nextAction:0,tx:tigerHomeX,tz:tigerHomeZ,
   mode:'front',nextHungryAt:0,grillUntil:0,wp:0};
 npcs.push(tiger);
 tiger.nextHungryAt=now()+tigerHungryDelay();
@@ -2155,9 +2174,14 @@ function hunt(n,at,visitors){
   if (turnMonster(n,at) || at < (n.sleepUntil || 0)) { Battle.endWindup(n); n.moving = false; return; }
   const distance=p=>Math.hypot(p.x-n.x,p.z-n.z);
   const aggro=p=>p.identityId===n.target&&at<(n.aggroUntil||0);
+  const followsWest=p=>!n.gate&&!n.questKind&&p.identityId===n.target&&
+    p.x < -55&&Math.abs(p.z-stageZ)<45&&distance(p)<12;
   const questLocal = p => !!n.questKind && !sanctuaryAt(p.x,p.z) && distance(p)<10; // 任务怪：只豁免索敌区域，距离与普通怪新索敌阈值一致（原来 40m 会隔空追杀）
-  const valid=p=>p.hp>0 && !p.hall && !inSafeZone(p.x,p.z) && !(at<p.shieldUntil) && !(at<p.hiddenUntil) && (
-    aggro(p) || questLocal(p) || (!sanctuaryAt(p.x,p.z) && (n.gate ? (Math.abs(p.x)<10&&p.z<-45) : p.z<=12) &&
+  const thief=n.questKind==='thief';
+  const inThiefLane=(x,z)=>Math.hypot(x-partyThief[0],z-partyThief[1])<=13;
+  const valid=p=>p.hp>0 && !p.hall && !inSafeZone(p.x,p.z) && !(at<p.shieldUntil) && !(at<p.hiddenUntil) &&
+    (!thief||inThiefLane(p.x,p.z)) && (
+    aggro(p) || followsWest(p) || questLocal(p) || (!sanctuaryAt(p.x,p.z) && (n.gate ? (Math.abs(p.x)<10&&p.z<-45) : p.z<=12) &&
       Math.hypot(p.x,p.z+58)>3.4 &&
       p.x>=-84&&p.x<=54&&p.z>=-60&&p.z<=12)
   );
@@ -2191,10 +2215,11 @@ function hunt(n,at,visitors){
   if(target && target.identityId!==n.target) n.aggroUntil=at+8000;
   n.target=target?.identityId;
   if(!n.goal || distance(n.goal)<.6 || at>n.turnAt){
-    const roamR=n.gate?7:n.rank==='boss'?24:15;
+    const roamR=thief?5:n.gate?7:n.rank==='boss'?24:15;
     const a=crypto.randomInt(0,628)/100;
     const rr=Math.sqrt(crypto.randomInt(0,1001)/1000)*roamR;
-    n.goal={x:clamp((n.homeX??n.x)+Math.cos(a)*rr,-100,100), z:clamp((n.homeZ??n.z)+Math.sin(a)*rr,-100,100)};
+    const limit=n.questKind?210:100;
+    n.goal={x:clamp((n.homeX??n.x)+Math.cos(a)*rr,-limit,limit), z:clamp((n.homeZ??n.z)+Math.sin(a)*rr,-limit,limit)};
     n.turnAt=at+9000;
   }
   const goal=target||n.goal;
@@ -2214,10 +2239,15 @@ function hunt(n,at,visitors){
     const min=k.host?2.3:1.7,d=Math.hypot(x-k.x,z-k.z);
     if(d>0&&d<min){x+=(x-k.x)/d*(min-d);z+=(z-k.z)/d*(min-d);}
   }
-  const aggroChase=!!target&&at<(n.aggroUntil||0);
+  const aggroChase=!!target&&(at<(n.aggroUntil||0)||followsWest(target));
   const qClamp=!!n.questKind;
-  x=clamp(x,qClamp?-210:aggroChase?-100:n.gate?-7:target?-84:-48,qClamp?210:aggroChase?100:n.gate?7:target?54:48);
-  z=clamp(z,qClamp?-210:aggroChase?-100:n.gate?-58:-52,qClamp?210:aggroChase?100:n.gate?-51:target?12:-20);
+  const westLimit=aggroChase&&target.x<-84&&Math.abs(target.z-stageZ)<45?stageX-18:-100;
+  const minX=qClamp?-210:aggroChase?westLimit:n.gate?-7:target?-84:-48;
+  const minZ=qClamp?-210:aggroChase?-100:n.gate?-58:-52;
+  const maxZ=qClamp?210:aggroChase?100:n.gate?-51:target?12:-20;
+  x=clamp(x,Math.min(n.x,minX),qClamp?210:aggroChase?100:n.gate?7:target?54:48);
+  z=clamp(z,Math.min(n.z,minZ),Math.max(n.z,maxZ));
+  if(thief&&!inThiefLane(x,z)){n.goal=null;return;}
   if(!target){
     const roamR=n.gate?7:n.rank==='boss'?24:15;
     const hx=n.homeX??n.x, hz=n.homeZ??n.z;
@@ -2268,7 +2298,7 @@ function tigerTick(at,visitors){
     tiger.targetId=tiger.protectedId=null; tiger.windup=0; tiger.mode='suited'; tiger.lostUntil=0;
     return;
   }
-  const homeX=-60,homeZ=0;
+  const homeX=tigerHomeX,homeZ=tigerHomeZ;
   if(tiger.mode==='suited') loseTiger(at);
   if(tiger.mode==='lost'){
     tiger.moving=false; tiger.targetId=tiger.protectedId=null; tiger.windup=0;
@@ -2285,10 +2315,10 @@ function tigerTick(at,visitors){
     return;
   }
   tiger.moving=false;
-  const protectedPlayers=visitors.filter(p=>Math.hypot(p.x-tiger.x,p.z-tiger.z)<=8.5);
-  const candidates=npcs.filter(n=>n.hostile&&n.hp>0&&(
-    Math.hypot(n.x-tiger.x,n.z-tiger.z)<=11 ||
-    protectedPlayers.some(p=>n.target===p.identityId&&Math.hypot(n.x-p.x,n.z-p.z)<=22)
+  const protectedPlayers=visitors.filter(p=>Math.hypot(p.x-tiger.x,p.z-tiger.z)<=21);
+  const candidates=npcs.filter(n=>n.hostile&&n.questKind!=='thief'&&n.hp>0&&(
+    Math.hypot(n.x-tiger.x,n.z-tiger.z)<=22 ||
+    protectedPlayers.some(p=>n.target===p.identityId&&Math.hypot(n.x-p.x,n.z-p.z)<=26)
   ));
   let target=npcs.find(n=>n.id===tiger.targetId&&candidates.includes(n));
   if(!target){
@@ -2317,7 +2347,7 @@ function tigerTick(at,visitors){
       }
       return;
     }
-  }else if(tiger.mode==='front' && !target && at>=tiger.nextHungryAt && Math.hypot(tiger.x+60,tiger.z)<2.5){
+  }else if(tiger.mode==='front' && !target && at>=tiger.nextHungryAt && Math.hypot(tiger.x-homeX,tiger.z-homeZ)<2.5){
     tiger.mode='grill'; tiger.wp=0; tiger.grillUntil=0;
     tigerNotice('胖虎：哎呀，饿了，我去后头烤两串。',32);
     return;
@@ -2369,8 +2399,7 @@ function tigerTick(at,visitors){
     target.nextAction=Math.max(target.nextAction||0,at+1800);
     target.goal=null;
     const dx=target.x-tiger.x,dz=target.z-tiger.z,len=Math.hypot(dx,dz)||1,push=target===boss?.8:1.5;
-    target.x=clamp(target.x+dx/len*push,target.gate?-7:-72,target.gate?7:48);
-    target.z=clamp(target.z+dz/len*push,target.gate?-58:-48,target.gate?-51:10);
+    pushWorldTarget(target,dx/len*push,dz/len*push,.45);
     if(!target.hp){
       const creditP=protectedPlayer||nearestHelperPlayer(target.x,target.z,20);
       finishEnemy(target,at,creditP?.identityId);
@@ -2384,8 +2413,9 @@ function tigerTick(at,visitors){
   }
   if(dist>3.1){
     const step=Math.min(dist-2.7,1.2);
-    tiger.x=clamp(tiger.x+Math.sin(tiger.angle)*step,-77,-52);
-    tiger.z=clamp(tiger.z+Math.cos(tiger.angle)*step,-12,12);
+    // Reach a raider that has stopped just outside the observation area's safe zone.
+    tiger.x=clamp(tiger.x+Math.sin(tiger.angle)*step,partyOffset[0]-77,partyOffset[0]-38);
+    tiger.z=clamp(tiger.z+Math.cos(tiger.angle)*step,partyOffset[1]-16,partyOffset[1]+16);
     tiger.moving=true;
     return;
   }
@@ -4810,7 +4840,7 @@ function handleMessage(session, msg) {
       case 'buyTigerVideo':{
         const p=session.player;
         if(!p||p.hp<=0)return;
-        if(Math.hypot(p.x+79.5,p.z-2.2)>7.5)return send(p.ws,{type:'notice',text:'请走到后台龙龙跟前再买。'});
+        if(Math.hypot(p.x-dragonX,p.z-dragonZ)>7.5)return send(p.ws,{type:'notice',text:'请走到后台龙龙跟前再买。'});
         const prod=PRIVATE_VIDEOS.find(v=>v.id===String(msg.videoId||''));
         if(!prod)return;
         const owned=stmt.ownedPrivate.all(p.identityId).some(r=>r.video_id===prod.id);

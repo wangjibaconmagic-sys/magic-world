@@ -136,10 +136,10 @@ if(require.main!==module){
     await guest.take('partyState',m=>m.room.notes[0]?.wish==='明年再一起变魔术！');
     send(a,'final','sign',{wish:1});await a.take('partyState',m=>m.room.signed&&m.room.notes.length===1);
     send(a,'final','sign',{wish:2});await error(a);
-    a.move(-64,0);cast(a,'left',0);await error(a);
-    a.move(-50,-8);send(a,'party','accept');await a.take('questState',m=>m.lines.party.step===1);
+    a.move(...Show.stage);cast(a,'left',0);await error(a);
+    a.move(...Show.lines.party.steps[0].target);send(a,'party','accept');await a.take('questState',m=>m.lines.party.step===1);
     send(a,'party','clean',{index:0});await error(a);
-    a.move(-60,7);send(a,'party','clean',{index:0});await a.take('questState',m=>m.lines.party.count===1);
+    a.move(...Show.lines.party.steps[1].spots[0]);send(a,'party','clean',{index:0});await a.take('questState',m=>m.lines.party.count===1);
     send(a,'party','clean',{index:0});await error(a);
     send(a,'sideBox','setTrack');await a.take('questState',m=>m.track==='sideBox');
     await stop();
@@ -175,7 +175,7 @@ if(require.main!==module){
     });
     await boot(dates.stage-3200);
     const team=await Promise.all(tokens.map((_,i)=>connect(i)));
-    for(const c of team)c.move(-64,0);
+    for(const c of team)c.move(...Show.stage);
     a=team[0];
     assert.equal((await a.take('questState')).room.phase,'welcome');
     cast(a,'left',0);await error(a);
@@ -194,14 +194,14 @@ if(require.main!==module){
     await boot(dates.catchup+10000);
     a=await connect(0);let b=await connect(14);
     assert.equal((await a.take('questState')).room.wave,1);
-    a.move(-64,0);b.move(-64,0);
+    a.move(...Show.stage);b.move(...Show.stage);
     for(let wave=1;wave<=3;wave++){
       cast(a,'left',wave);cast(b,'right',wave);
       if(wave===1){
         await a.take('partyState',m=>m.room.right===1);b.ws.terminate();
         await wait(8500);
         assert(!a.events.some(m=>m.room?.wave===2));
-        b=await connect(14);b.move(-64,0);
+        b=await connect(14);b.move(...Show.stage);
       }
       await a.take('partyState',m=>m.room.wave===wave+1,11000);
     }
@@ -212,7 +212,7 @@ if(require.main!==module){
     a=await connect(0);const room=(await a.take('questState')).room;
     assert.equal(room.revealedAt,reveal.at);assert.equal(room.wave,4);
     assert.equal(room.notes.length,1);
-    a.move(-64,0);cast(a,'left',4);await error(a);
+    a.move(...Show.stage);cast(a,'left',4);await error(a);
     console.log('PASS catch-up, two-person act, reconnect, one synchronized reveal, restart');
   });
 }

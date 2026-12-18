@@ -629,7 +629,7 @@ function panel(scene,map,w,h,x,y,z,floor=false){
   scene.add(obj);
   return obj;
 }
-export function decorate(scene,random){
+export function decorate(scene,random,celebration){
   const skyCanvas=document.createElement('canvas'); skyCanvas.width=8; skyCanvas.height=256;
   const skyCtx=skyCanvas.getContext('2d');
   const paintSky=(stops)=>{
@@ -720,13 +720,13 @@ export function decorate(scene,random){
   const pole=new T.Mesh(new T.CylinderGeometry(.075,.075,3,8),new T.MeshLambertMaterial({color:0xc1bbc3}));
   pole.position.set(34,1.5,-58.5);scene.add(pole);
   panel(scene,sign,1.7,1.7,34,3,-58.5).material.side=T.DoubleSide;
-  birthday(scene,path);
+  birthday(celebration,path);
   return grass;
 }
 
 function birthday(scene,path){
-  const walk=path.clone();walk.repeat.y=7;
-  panel(scene,walk,4,50,-33,.026,0,true).rotation.set(-Math.PI/2,0,Math.PI/2);
+  const walk=path.clone();walk.repeat.y=2;
+  panel(scene,walk,4,13,-49.5,.075,0,true).rotation.set(-Math.PI/2,0,Math.PI/2);
   const stage=new T.Group();stage.position.x=-66;stage.rotation.y=Math.PI/2;scene.add(stage);
   const cream=0xffedcc,pink=0x97192a,brass=0xe2ad58;
   const colors=[0x941226,0xdcae57,0x17284d,0xffe6aa,0x8a1523];

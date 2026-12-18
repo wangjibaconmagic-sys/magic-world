@@ -1,6 +1,13 @@
 // 浏览器与服务端共用。所有时长为毫秒，距离为世界米。
 (function () {
   'use strict';
+  // The celebration's original local layout is translated as a unit.
+  const partyOffset=Object.freeze([-66,-28]);
+  const partyPoint=(x,z)=>[x+partyOffset[0],z+partyOffset[1]];
+  const qingdaoPoint=(x,z)=>[x-84,z-28];
+  const qingdaoCenter=Object.freeze(qingdaoPoint(-90,25));
+  const partyStage=Object.freeze(partyPoint(-64,0));
+  const partyThief=Object.freeze([-123,-51]);
   const classes = {
     card: { id:'card', emoji:'🃏', name:'近景魔术师', hp:100, speedMul:1.10, haste:1.2, dmgMul:1, jumpV:8.2,
       desc:'出牌 10 米，攻速 +20%，移速 +10%，普攻吸血 3%。普攻有 30% 概率双翻，拉近敌人后开扇，强选强化下一发普攻。' },
@@ -102,7 +109,7 @@
   const SAFE_ZONES = [
     { x: 0, z: 28, r: 15 }, // 出生点
     { x: 0, z: 0, r: 12 },  // 喷泉
-    { x: -64, z: 0, r: 18 }, // 生日舞台与后场
+    { x: partyStage[0], z: partyStage[1], r: 18 }, // 生日舞台与后场
   ];
   function inSafeZone(x, z) { return SAFE_ZONES.some(s => Math.hypot(x - s.x, z - s.z) <= s.r); }
   // 只把大型实体算作弹道遮挡；树木、灯柱等小物件不参与服务器视线判定。
@@ -111,8 +118,10 @@
     { x: -6, z: -68, r: 5 }, { x: 0, z: -68, r: 5 }, { x: 6, z: -68, r: 5 }, // 魔术城堡主体
     { x: -5, z: -63.8, r: 3.3 }, { x: 8.3, z: -64.6, r: 2.2 },              // 城堡门楼与侧塔
     { x: 10, z: 77, r: 4.5 },                               // 培根魔术商店（新奥莱布局）
-    { x: -64, z: 4.7, r: 2.2 }, { x: -64, z: -4.7, r: 1.5 },// 庆典舞台两侧
-    ...[ -6, -3, 0, 3, 6 ].map(z => ({ x: -70, z, r: 1.45 })), // 庆典背板
+    ...[[ -64,4.7,2.2],[-64,-4.7,1.5],...[ -6,-3,0,3,6 ].map(z=>[-70,z,1.45])].map(([x,z,r])=>{
+      const [wx,wz]=partyPoint(x,z);
+      return {x:wx,z:wz,r};
+    }),
   ];
   // 主体矩形在各建筑的局部坐标中定义，入口触发区留在正面外侧。
   const buildings=[
@@ -205,7 +214,7 @@
     return false;
   }
   const creditRange=skillRange+4;
-  const rules={petCare,companion,petRanks,petSteps,friendship,deathLoss,wallFraction,pushWalls,power,mitigate,creditRange,inSafeZone,sightBlocked,SIGHT_BLOCKERS,damageScale,classes,basic,skillRange,gear,gearById,effects,effectFor,skills,attackMs,basicRange,range,score,skillLock:300,
+  const rules={partyOffset,partyPoint,partyStage,partyThief,qingdaoPoint,qingdaoCenter,petCare,companion,petRanks,petSteps,friendship,deathLoss,wallFraction,pushWalls,power,mitigate,creditRange,inSafeZone,sightBlocked,SIGHT_BLOCKERS,damageScale,classes,basic,skillRange,gear,gearById,effects,effectFor,skills,attackMs,basicRange,range,score,skillLock:300,
     ISLAND_CAP,POTION_MS,MAX_LEVEL,XP_FOR_LEVEL,clampLevel,levelHpMul,levelAttackMul,critChanceFor,armorFor,armorDR,levelGap,hitChance,levelDamageMul,incomingDamageMul,quality,ITEM_QUALITY,
     basicName:id=>({card:'出牌',stage:'飞牌',mentalist:'读心'})[id]||'普攻',
     factors:{fan:1.9,dove:1.2,bonfire:.65,snowfall:2.1,spirit:.9},
