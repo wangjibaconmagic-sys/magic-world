@@ -16,6 +16,11 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **iOS/微信白屏彻查与静态响应缓存优化**（2026-12-18）：
+  - 加临时客户端诊断上报 `/api/client-error`（记录 html-start/module-start/imports-ok/first-frame/ws-open/session/error/handler-error 到 `/opt/magic-world/logs/client-errors.log`）；实测 iPhone Safari 只到 `html-start`，首页 HTML 响应被截断（应 232KB gzip，只收到 120KB/49KB，耗时 8s/130s，Caddy 报 `http2: stream closed`）；
+  - 根因是首页 710KB 内联页经 Node 流式 gzip 传输在弱网/微信链路上停滞，且静态资源原为 `no-store` 每次重载全量重下；
+  - 修复：`server.js` 启动时预压缩 index.html / veil.html（Brotli 194KB / gzip 232KB）带 `Content-Length`+ETag+304；所有文本静态资源按请求预压缩 Brotli/gzip 同步缓冲发送；带 `?v=` 的 JS/CSS 设 `public, max-age=31536000, immutable`，无版本静态设 `no-cache` ETag 复用；首页 `no-cache` 可 304；
+  - 提交 `1a61b3c`（诊断）、`a7b15d9`（优化），部署 pid 104479，备份 `/opt/magic-world/backups/http-cache-20261218-085903/`；线上 HTTP/2 返回 br 194702 字节带 Content-Length，版本化 art.js br 30069 字节 immutable。
 - **两域名 HTTPS 已切换 ZeroSSL 证书以兼容 iOS 17.6**（2026-12-18）：
   - ECDSA GenY 与 RSA GenY（YR）两条 Let's Encrypt 链在 iOS 17.6.1 上均被拒，用 ZeroSSL（RSA，根为 Sectigo Public Server Authentication Root R46）替换发行机构，Caddy 全局邮箱用用户提供的 `wangji@baconmagic.cn` 注册 EAB；
   - 两域名均已成功签发 ZeroSSL RSA 证书（链尾 Sectigo R46），HTTPS 200，wss 握手正常；Caddy 配置备份 `/opt/magic-world/backups/caddy-zerossl2-20261218-072415/`；
