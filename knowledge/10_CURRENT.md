@@ -16,6 +16,10 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **两域名 HTTPS 已切换 ZeroSSL 证书以兼容 iOS 17.6**（2026-12-18）：
+  - ECDSA GenY 与 RSA GenY（YR）两条 Let's Encrypt 链在 iOS 17.6.1 上均被拒，用 ZeroSSL（RSA，根为 Sectigo Public Server Authentication Root R46）替换发行机构，Caddy 全局邮箱用用户提供的 `wangji@baconmagic.cn` 注册 EAB；
+  - 两域名均已成功签发 ZeroSSL RSA 证书（链尾 Sectigo R46），HTTPS 200，wss 握手正常；Caddy 配置备份 `/opt/magic-world/backups/caddy-zerossl2-20261218-072415/`；
+  - 此前用不可用邮箱 `admin@collegemagic.cn` 的一次切换因 ZeroSSL invalid_email 已回滚。
 - **Bicycle 广告牌空白修复**（2026-12-18）：
   - 城堡旁 Bicycle 珐琅招牌之前只靠 `/bicycle-logo.png` 异步加载后绘制 Slow/失败时会一直空白（用户截图反馈）；
   - 改为先画文字底图 `BICYCLE / TRUSTED SINCE 1885` 兜底，原图加载成功后覆盖成正式标志，加载失败自动重试 3 次（带 retry 参数）；
