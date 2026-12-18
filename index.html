@@ -1208,6 +1208,7 @@ import {decorate, batchScenery, buildWorldChunks, refreshWorldChunks, makeWorldL
   // 点击时把当前站点游客凭证放进地址栏片段带到目标站点（#migrate=），目标站点落库后清掉片段。
   const CANON_HOST='107.174.42.43:8000';
   const HTTPS_HOST='40dashou.baconmagic.cn';
+  const HTTPS_HOSTS=['40dashou.baconmagic.cn','40dashou.collegemagic.cn'];
   if(location.hash.startsWith('#migrate=')){
     try{
       const t=decodeURIComponent(location.hash.slice(9));
@@ -1215,7 +1216,7 @@ import {decorate, batchScenery, buildWorldChunks, refreshWorldChunks, makeWorldL
     }catch(_){}
     try{ history.replaceState(null,'',location.pathname+location.search); }catch(_){}
   }
-  const isDomainHost=location.hostname===HTTPS_HOST||location.hostname==='www.'+HTTPS_HOST;
+  const isDomainHost=HTTPS_HOSTS.some(h=>location.hostname===h||location.hostname==='www.'+h);
   const readToken=()=>{ try{ return localStorage.getItem('mw_device_token_v1')||''; }catch(_){ return ''; } };
   const httpsBtn=document.getElementById('btnHttpsEntry');
   const ipBtn=document.getElementById('btnIpFallback');
@@ -2137,11 +2138,11 @@ function nearShop(){
       grate.position.set(gx,.13,49.4); scene.add(grate);
     }
     const fRing=new THREE.Mesh(new THREE.RingGeometry(3.1,5.1,44), new THREE.MeshLambertMaterial({color:0xd8d0c0}));
-    fRing.rotation.x=-Math.PI/2; fRing.position.set(0,.135,57.4); fRing.receiveShadow=true; scene.add(fRing);
+    fRing.rotation.x=-Math.PI/2; fRing.position.set(0,.15,57.4); fRing.receiveShadow=true; scene.add(fRing); // 高于嵌条顶面(.135)，避免与嵌条共面闪烁
     for(let i=0;i<8;i++){
       const a=i/8*Math.PI*2;
       const spoke=new THREE.Mesh(new THREE.BoxGeometry(1.8,.02,.28), std(0xc9a45c));
-      spoke.position.set(Math.cos(a)*4.1,.14,57.4+Math.sin(a)*4.1); spoke.rotation.y=-a; spoke.receiveShadow=true; scene.add(spoke);
+      spoke.position.set(Math.cos(a)*4.1,.16,57.4+Math.sin(a)*4.1); spoke.rotation.y=-a; spoke.receiveShadow=true; scene.add(spoke);
     }
   }
   // 中央喷泉
