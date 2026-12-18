@@ -16,6 +16,10 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **续修 iOS 白屏：4 证书链 + 关闭 HTTP/3 + HEAD 修复**（2026-12-18）：
+  - ZeroSSL 链尾的 R46 交叉证书与自签根证书一起发出（4 张链：叶→ZeroSSL CA2→R46×USERTrust→R46 自签），兼容不同系统版本的链构建；Caddy 全局 `protocols h1 h2` 关闭 HTTP/3 与 Alt-Svc 广告，减少弱网/微信 WebView 的协议协商失败面；
+  - 静态文件请求支持 HEAD（不再对 `/` 等返回 404），带 Content-Length 的预压缩响应对 HEAD 只回头不回体；
+  - 注意：ZeroSSL 证书在 Caddy 存储目录下，续期（约有效期前 30 天）会重新下载证书链，届时需重新把自签 R46 追加到两个域名的 `.crt` 尾部并重启 Caddy，备份在 `/opt/magic-world/backups/caddy-chain4-20261218-095551/`。
 - **iOS/微信白屏彻查与静态响应缓存优化**（2026-12-18）：
   - 加临时客户端诊断上报 `/api/client-error`（记录 html-start/module-start/imports-ok/first-frame/ws-open/session/error/handler-error 到 `/opt/magic-world/logs/client-errors.log`）；实测 iPhone Safari 只到 `html-start`，首页 HTML 响应被截断（应 232KB gzip，只收到 120KB/49KB，耗时 8s/130s，Caddy 报 `http2: stream closed`）；
   - 根因是首页 710KB 内联页经 Node 流式 gzip 传输在弱网/微信链路上停滞，且静态资源原为 `no-store` 每次重载全量重下；
