@@ -16,6 +16,12 @@
 - 1 号机（198.44.7.20）上的旧游戏进程已停，仅留备份与 Beszel hub；旧链接停用。
 
 ## 最近完成（2026-12-15）
+- **新域名 `40dashou.collegemagic.cn` 已绑定**（2026-12-18，同时修复喷泉外圈贴图）：
+  - 线上 Caddy 新增 `40dashou.collegemagic.cn` 站点反代到 127.0.0.1:8000（与旧域名相同日志/压缩），`caddy validate` 通过并 reload，Let's Encrypt 证书自动签发成功（CN=40dashou.collegemagic.cn，有效期至 2027-03-18）；
+  - 前端入口判断现在同时识别 `40dashou.baconmagic.cn` 和 `40dashou.collegemagic.cn`，两个域名下不再显示「进入 HTTPS 版」按钮；主入口文案仍指向旧域名，IP 备用入口迁移按钮两边都可用；
+  - 新域名 HTTPS 首页、/health、/veil.html、/world-icons.js 均 200，wss://40dashou.collegemagic.cn/ws WebSocket 握手与 hello/session 正常；
+  - 同时修复喷泉广场外圈贴图闪烁：`fRing` 从 y=.135 抬到 .15，8 条金色辐条从 .14 抬到 .16，避免与深色嵌条顶面 .135 共面；
+  - 提交 `b20cee5`，部署 pid 101763；备份 `/opt/magic-world/backups/collegemagic-host-20261218-070325/` 与 `/etc/caddy/Caddyfile.bak-*`。
 - **改名卡已上线**（2026-12-18，培根魔术店出售）：
   - 培根魔术店新增改名卡 **100 金/张**，购买后进背包「道具」页；点使用打开改名弹窗，输入新名（最多 12 字）确认，成功消耗 1 张；
   - 服务端校验：必须持有改名卡、不能与现有角色重名、不能用「造梦工厂/管理员/系统管理员/魔术世界官方/小巫师」保留名、新名不能与当前名相同；幻术大陆、副本、赛车、乘车、答题、死亡时不能改名；
