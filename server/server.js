@@ -5124,9 +5124,28 @@ STATIC_FILES['/vendor/three/examples/jsm/loaders/GLTFLoader.js'] = 'vendor/three
 STATIC_FILES['/vendor/three/examples/jsm/utils/BufferGeometryUtils.js'] = 'vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 for (const f of ['card-mysteries.txt', 'modern-magic.txt', 'magicians-own-book.txt', 'hoffmann-tricks-with-cards.txt', 'erdnase-artifice-ruse-and-subterfuge.txt', 'downs-art-of-magic.txt', 'robert-houdin-memoirs.txt', 'hanky-panky.txt', 'indian-conjuring.txt'])
   STATIC_FILES[`/library/${f}`] = `media/library/${f}`;
+const INDEX_RAW=fs.readFileSync(path.join(ROOT,'index.html'));
+const INDEX_GZ=zlib.gzipSync(INDEX_RAW,{level:9});
+const INDEX_BR=zlib.brotliCompressSync(INDEX_RAW,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:9}});
+const INDEX_ETAG='"'+crypto.createHash('sha1').update(INDEX_RAW).digest('hex').slice(0,20)+'"';
 const mainlandHTML=Buffer.from(require('./world-hud')(
   fs.readFileSync(path.join(ROOT,'index.html'),'utf8'),fs.readFileSync(path.join(ROOT,'veil.html'),'utf8')));
-const mainlandGzip=zlib.gzipSync(mainlandHTML);
+const VEIL_GZ=zlib.gzipSync(mainlandHTML,{level:9});
+const VEIL_BR=zlib.brotliCompressSync(mainlandHTML,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:9}});
+const VEIL_ETAG='"'+crypto.createHash('sha1').update(mainlandHTML).digest('hex').slice(0,20)+'"';
+const STATIC_ETAG_CACHE=new Map();
+function sendPrecompressed(req,res,raw,gz,br,etag,type,cache){
+  if(String(req.headers['if-none-match']||'')===etag){
+    res.writeHead(304,{ETag:etag,'Cache-Control':cache,'Vary':'Accept-Encoding'});res.end();return;
+  }
+  const ae=String(req.headers['accept-encoding']||'');
+  let body=raw,enc='';
+  if(/\bbr\b/.test(ae)){body=br;enc='br';}
+  else if(/\bgzip\b/.test(ae)){body=gz;enc='gzip';}
+  const headers={'Content-Type':type,'Content-Length':body.length,'Cache-Control':cache,'ETag':etag,'Vary':'Accept-Encoding'};
+  if(enc)headers['Content-Encoding']=enc;
+  res.writeHead(200,headers);res.end(body);
+}
 const server = http.createServer((req, res) => {
   try {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -5268,24 +5287,33 @@ const server = http.createServer((req, res) => {
       });
       return;
     }
-    const type = ext === '.glb' ? 'model/gltf-binary' : ext === '.apk' ? 'application/vnd.android.package-archive' : ext === '.css' ? 'text/css; charset=utf-8' : ext === '.png' ? 'image/png' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.js' ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8';
-    const cache = ['three.module.js','bacon-magic.png','walking-coin.jpg','morgan-coin.jpg'].includes(url.pathname.slice(1)) ? 'public, max-age=86400':'no-store';
-    const acceptsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '') && ext !== '.png' && ext !== '.apk' && ext !== '.glb';
-    res.writeHead(200, {
-      'Content-Type': type,
-      'Cache-Control': cache,
-      ...(acceptsGzip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
-    });
-    if(file==='veil.html')return res.end(acceptsGzip?mainlandGzip:mainlandHTML);
-    const stream = fs.createReadStream(full);
-    stream.on('error', err => {
-      console.error('[static]', err && err.message || err);
-      if (!res.headersSent) res.writeHead(404);
-      res.end();
-    });
-    const output = acceptsGzip ? zlib.createGzip() : res;
-    if (acceptsGzip) output.pipe(res);
-    stream.pipe(output);
+    const type = ext === '.glb' ? 'model/gltf-binary' : ext === '.apk' ? 'application/vnd.android.package-archive' : ext === '.css' ? 'text/css; charset=utf-8' : ext === '.png' ? 'image/png' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : ext === '.js' ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8';
+    if(file==='index.html')return sendPrecompressed(req,res,INDEX_RAW,INDEX_GZ,INDEX_BR,INDEX_ETAG,'text/html; charset=utf-8','no-cache');
+    if(file==='veil.html')return sendPrecompressed(req,res,mainlandHTML,VEIL_GZ,VEIL_BR,VEIL_ETAG,'text/html; charset=utf-8','no-cache');
+    const versioned=/[?&]v=/.test(req.url||'');
+    const longCache=['three.module.js','bacon-magic.png','walking-coin.jpg','morgan-coin.jpg'].includes(url.pathname.slice(1));
+    const cache=versioned?'public, max-age=31536000, immutable':(longCache?'public, max-age=86400':'no-cache');
+    let st;
+    try{ st=fs.statSync(full); }catch(_){ res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'}); res.end('Not found'); return; }
+    let etag=STATIC_ETAG_CACHE.get(full);
+    if(!etag){etag='"'+st.size.toString(16)+'-'+Math.floor(st.mtimeMs).toString(16)+'"';STATIC_ETAG_CACHE.set(full,etag);}
+    if(String(req.headers['if-none-match']||'')===etag){res.writeHead(304,{ETag:etag,'Cache-Control':cache});res.end();return;}
+    const compressible=!['.png','.jpg','.jpeg','.webp','.apk','.glb','.mp4'].includes(ext)&&st.size<=2*1024*1024;
+    if(compressible){
+      const raw=fs.readFileSync(full);
+      const ae=String(req.headers['accept-encoding']||'');
+      let body=raw,enc='';
+      if(/\bbr\b/.test(ae)){body=zlib.brotliCompressSync(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:6}});enc='br';}
+      else if(/\bgzip\b/.test(ae)){body=zlib.gzipSync(raw,{level:6});enc='gzip';}
+      const headers={'Content-Type':type,'Content-Length':body.length,'Cache-Control':cache,'ETag':etag,'Vary':'Accept-Encoding'};
+      if(enc)headers['Content-Encoding']=enc;
+      res.writeHead(200,headers);res.end(body);return;
+    }
+    res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Cache-Control':cache,'ETag':etag});
+    if(req.method==='HEAD')return res.end();
+    const stream=fs.createReadStream(full);
+    stream.on('error',err=>{console.error('[static]',err&&err.message||err);if(!res.headersSent)res.writeHead(404);res.end();});
+    stream.pipe(res);
   } catch (err) {
     console.error('[http]', err && err.stack || err);
     if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
